@@ -1,0 +1,4 @@
+#!/bin/sh
+# ranlib, for FFmpeg's configure.
+. "$(dirname "$0")/zigpath"
+exec "$ZIG_EXE" ranlib "$@"

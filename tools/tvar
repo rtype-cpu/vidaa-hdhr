@@ -1,0 +1,4 @@
+#!/bin/sh
+# Archiver, for FFmpeg's configure.
+. "$(dirname "$0")/zigpath"
+exec "$ZIG_EXE" ar "$@"

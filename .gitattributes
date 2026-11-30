@@ -1,0 +1,14 @@
+# Scripts that run on the TV or under a POSIX shell must keep Unix line endings on every PC.
+*.sh text eol=lf
+tools/tvcc text eol=lf
+tools/tvcc64 text eol=lf
+tools/tvar text eol=lf
+tools/tvranlib text eol=lf
+tools/hostcc text eol=lf
+tools/pkg-config text eol=lf
+tools/zigpath text eol=lf
+*.png binary
+*.bat text eol=crlf
+# Built files are copied to the TV as they are and compared by checksum: never change a byte of them.
+prebuilt/** -text
+prebuilt-dev/** -text

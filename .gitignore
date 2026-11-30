@@ -1,0 +1,17 @@
+build/
+build-*/
+vendor/
+download/
+shots/
+*.npz
+*.raw
+*.ts
+__pycache__/
+prebuilt/
+prebuilt-dev/
+dist/
+tools/zig.local
+*.exe
+*.pdb
+*.log
+.claude/

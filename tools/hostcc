@@ -1,0 +1,4 @@
+#!/bin/sh
+# Compiler for programs that run on the PC during a build (FFmpeg's configure asks for one), and for the test programs.
+. "$(dirname "$0")/zigpath"
+exec "$ZIG_EXE" cc "$@"

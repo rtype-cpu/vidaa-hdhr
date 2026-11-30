@@ -1,0 +1,17 @@
+vidaa-hdhr: what the licence in LICENSE covers
+
+This licence covers the files written for this project: the relay (relay/), the
+graphics helper and the additions to FFmpeg (src/), the tile's page (tile/), the
+installer (installer/), the build scripts, the tools and these pages.
+
+It does not cover the third-party software listed in THIRD-PARTY.md, including
+the built converter in prebuilt/ (FFmpeg, under the LGPL), the shader programs
+in src/a4k_shaders.h and inside the built graphics helper (from Anime4K,
+Copyright (c) 2019-2021 bloc97, under its own MIT licence, whose full notice
+is in THIRD-PARTY.md), and the launcher
+service an installer zip may carry in prebuilt/launcher/ (from the vidaa-retro
+project, under its own MIT licence).
+
+The three files in src/ that are added to FFmpeg (vf_tvgpu.c, tvenc.c, tvpcm.c)
+are offered under the MIT licence as they stand here. Once compiled into FFmpeg
+they are part of a work distributed under FFmpeg's licence.

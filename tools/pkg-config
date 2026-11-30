@@ -1,0 +1,18 @@
+#!/bin/sh
+# A stand-in for pkg-config, for FFmpeg's configure. It knows only SDL2 for the TV, and only when
+# SDL2_VIDAA_PREFIX points at an sdl2-vidaa build (needed for ffplay, not for the converter).
+P="${SDL2_VIDAA_PREFIX:-}"
+[ -n "$P" ] || exit 1
+case "$*" in
+  *sdl2*) ;;
+  *) exit 1 ;;
+esac
+for a in "$@"; do
+  case "$a" in
+    --exists|--print-errors) ;;
+    --cflags) printf '%s\n' "-I$P/include/SDL2 -D_REENTRANT" ;;
+    --libs) printf '%s\n' "$P/lib/libSDL2.a -lm -ldl -lpthread -lrt" ;;
+    --modversion) echo 2.32.8 ;;
+  esac
+done
+exit 0

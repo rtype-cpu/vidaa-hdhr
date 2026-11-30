@@ -1,0 +1,4 @@
+#!/bin/sh
+# Compiler for 64-bit static programs (the converter): the TV's kernel is 64-bit.
+. "$(dirname "$0")/zigpath"
+exec "$ZIG_EXE" cc -target aarch64-linux-musl -mcpu=cortex_a73 "$@"

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Compiler for the TV's own kind of program: 32-bit ARM hard float, glibc 2.31 (the relay, the graphics helper).
+. "$(dirname "$0")/zigpath"
+exec "$ZIG_EXE" cc -target arm-linux-gnueabihf.2.31 -mcpu=cortex_a73 "$@"

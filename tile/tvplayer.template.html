@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Live TV</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; font-family:sans-serif; }
+  #v { position:absolute; left:0; top:0; width:1920px; height:1080px; }
+  #banner { position:absolute; left:80px; bottom:90px; min-width:520px; padding:22px 34px; border-radius:10px;
+            background:rgba(12,14,20,0.82); color:#fff; z-index:10; display:none; }
+  #num { font-size:64px; font-weight:bold; display:inline-block; min-width:130px; }
+  #name { font-size:44px; display:inline-block; }
+  #sub { font-size:26px; color:#b8c0cc; margin-top:6px; }
+  #switch { position:absolute; right:80px; top:70px; min-width:640px; padding:20px 30px; border-radius:10px;
+            background:rgba(12,14,20,0.85); color:#fff; z-index:11; display:none; }
+  #swname { font-size:34px; }
+  #swvalue { font-size:52px; font-weight:bold; margin-top:6px; color:#ffd24a; }
+  #swhelp { font-size:22px; color:#b8c0cc; margin-top:10px; }
+  #help { position:absolute; left:460px; top:100px; width:1000px; padding:34px 44px; border-radius:12px;
+          background:rgba(12,14,20,0.92); color:#fff; z-index:12; display:none; font-size:32px; line-height:1.55; }
+  #help h1 { font-size:44px; margin:0 0 14px 0; }
+  #help div { padding-left:330px; text-indent:-330px; }      /* a long row's second line starts under its first, not under the button's name */
+  #help b { display:inline-block; min-width:330px; text-indent:0; color:#ffd24a; font-weight:normal; }
+  #help .foot { padding-left:0; text-indent:0; font-size:24px; color:#b8c0cc; margin-top:16px; }
+  #list, #settings { position:absolute; top:70px; padding:26px 30px; border-radius:12px;
+          background:rgba(12,14,20,0.92); color:#fff; z-index:12; display:none; }
+  #list { left:60px; width:1120px; }
+  /* a row of the channel list: the name and what is on take the room that is left and are cut short with
+     dots; the kind of channel keeps its own column at the right with a gap before it */
+  .lrow { display:flex; align-items:center; clear:both; }   /* clear: the filter names above float, and would narrow the first row */
+  .lrow .s, .lrow .lg, .lrow .n { flex:none; }
+  /* the channel being watched: a green dot at the left of its row (every row keeps the space) */
+  .lrow .dot { flex:none; width:18px; height:18px; border-radius:50%; margin-right:14px; }
+  .lrow .dot.on { background:#3ad06a; box-shadow:0 0 10px #3ad06a; }
+  .lrow .nm { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .lrow .t { flex:none; float:none; margin-left:32px; }
+  #guide { position:absolute; top:70px; left:60px; width:1240px; padding:26px 30px; border-radius:12px;
+          background:rgba(12,14,20,0.92); color:#fff; z-index:12; display:none; }
+  .row .gt { display:inline-block; width:190px; color:#ffd24a; }
+  .row .lg { display:inline-block; width:70px; height:52px; margin-right:14px; vertical-align:middle;
+          background:center / contain no-repeat; }
+  .ptitle .lg { display:inline-block; width:96px; height:72px; margin-right:18px; vertical-align:middle;
+          background:center / contain no-repeat; }
+  #blogo { display:none; width:112px; height:84px; margin-right:22px; vertical-align:middle;
+          background:center / contain no-repeat; }
+  .gtext { font-size:27px; line-height:1.4; color:#e6e9ee; margin-top:14px; height:190px; overflow:hidden; }
+  .gsub { color:#b8c0cc; }
+  #settings { left:340px; width:1240px; }
+  .ptitle { font-size:40px; margin-bottom:10px; }
+  .tabs { float:right; font-size:26px; line-height:52px; }
+  .tab { display:inline-block; margin-left:10px; padding:0 16px; border-radius:26px; color:#b8c0cc; border:2px solid #3a4150; }
+  .tab.on { color:#10131a; background:#3ad06a; border-color:#3ad06a; font-weight:bold; }
+  .phint { font-size:23px; color:#b8c0cc; margin-top:12px; }
+  .row { font-size:32px; line-height:66px; height:66px; padding:0 16px; border-radius:8px; white-space:nowrap; overflow:hidden; }
+  .row.sel { background:#2f6fd0; }
+  .row .n { display:inline-block; width:110px; font-weight:bold; }
+  .row .s { display:inline-block; width:44px; color:#ffd24a; }
+  .row .t { float:right; font-size:24px; color:#b8c0cc; }
+  .row .k { display:inline-block; width:470px; }
+  .row .val { color:#ffd24a; }
+  .row .on { color:#b8c0cc; font-size:26px; }
+  #radio { position:absolute; left:0; top:330px; width:1920px; text-align:center; color:#fff; z-index:8; display:none; }
+  #radio .big { font-size:90px; }
+  #radio .small { font-size:38px; color:#b8c0cc; margin-top:14px; }
+  #subs { position:absolute; left:0; top:0; width:1920px; height:1080px; z-index:7; pointer-events:none; }
+  #subs div { position:absolute; font-family:monospace; font-weight:bold; white-space:pre; padding:2px 10px;
+              background:rgba(0,0,0,0.78); text-shadow:2px 2px 2px #000; }
+  #msg { position:absolute; left:0; top:440px; width:1920px; text-align:center; color:#fff; font-size:40px; z-index:9; }
+</style>
+</head>
+<body>
+<div id="msg">Starting Live TV…</div>
+<div id="switch"><div id="swname"></div><div id="swvalue"></div><div id="swhelp">Red / Green: previous / next &nbsp;&nbsp; Yellow: change &nbsp;&nbsp; Blue: all back to normal</div></div>
+<div id="help"><h1>Live TV</h1>
+<div><b>Channel up / down</b>next or previous channel</div>
+<div><b>Up / Down</b>open the channel list</div>
+<div><b>Numbers</b>go to a channel</div>
+<div><b>Left</b>back to the channel you were on before</div>
+<div><b>OK</b>channel list (there: Yellow marks a favourite, Green shows All, Favourites, HD, SD or Radio, Right what is on later)</div>
+<div><b>Right</b>settings (subtitles and the sound track are chosen there)</div>
+<div><b>Green</b>SD picture effect: off, standard, or animation</div>
+<div><b>Yellow</b>picture shape: full screen or 4:3 with bars</div>
+<div><b>Blue</b>signal strength and quality, and what is on now and next</div>
+<div><b>Red</b>this help</div>
+<div><b>Back</b>leave Live TV</div>
+<div class="foot">Volume and mute are the TV's own. Press any button to close this.</div></div>
+<div id="subs"></div>
+<div id="list"></div>
+<div id="guide"></div>
+<div id="settings"></div>
+<div id="radio"><div class="big" id="radioname"></div><div class="small">Radio</div></div>
+<div id="banner"><span id="blogo"></span><span id="num"></span><span id="name"></span><div id="sub"></div></div>
+<script>
+/* Live TV from an HDHomeRun, played by the TV's own media player.
+ *
+ * The page asks the launcher to start hdhr-relay (which trims each channel to its picture and one sound
+ * track, the form the TV's player can take), reads the channel list through it, and hands the player a
+ * relay address for the chosen channel.
+ *
+ * Remote: channel up/down or Up/Down = next/previous channel; numbers = go to a channel; Left = the
+ * channel watched before; OK = show the banner; Red = help; Blue = signal figures; Back = leave. Volume and mute are the TV's own. Channels are in the HDHomeRun's own order.
+ * Entering 9999 turns the picture experiments (colour buttons) on or off; they start off. The experiments
+ * and the test picture modes are for test builds: everything between a DEBUG-BEGIN line and the
+ * next DEBUG-END line is cut out of a release (tools/release_page.py does it).
+ * While they are off, the Green button turns the optional SD picture effect on or off. */
+var TOKEN = '@TOKEN@';
+var LAUNCHER = 'http://127.0.0.1:8008';
+var RELAY = 'http://127.0.0.1:18555';
+var channels = [], cur = -1, obj = null, tuneTimer = null, bannerTimer = null, digits = '', digitTimer = null;
+var retries = 0, retryTimer = null, started = 0, played = false;
+
+function el(id) { return document.getElementById(id); }
+function msg(s) { el('msg').textContent = s || ''; }
+function get(url, cb, timeout) {
+  var x = new XMLHttpRequest(), done = false;
+  function end(ok) { if (!done) { done = true; cb(ok ? x.responseText : null, x.status); } }
+  x.open('GET', url, true);
+  x.timeout = timeout || 4000;
+  x.onload = function () { end(x.status === 200); };
+  x.onerror = x.ontimeout = function () { end(false); };
+  x.send();
+}
+function startRelay(cb) {
+  var x = new XMLHttpRequest();
+  x.open('POST', LAUNCHER + '/launch', true);
+  x.setRequestHeader('Content-Type', 'application/json');
+  x.onreadystatechange = function () { if (x.readyState === 4) cb(x.status); };
+  x.onerror = function () { cb(0); };
+  x.send(JSON.stringify({ token: TOKEN, program: 'hdhrtv' }));
+}
+function waitForRelay(tries, cb) {
+  get(RELAY + '/status', function (text) {
+    if (text) return cb(true);
+    if (tries <= 0) return cb(false);
+    setTimeout(function () { waitForRelay(tries - 1, cb); }, 300);
+  }, 1500);
+}
+function showBanner(number, name, sub, hold) {
+  el('num').textContent = number;
+  logoBanner(number !== '' && indexOfNumber(String(number)) >= 0 ? channels[indexOfNumber(String(number))] : null);
+  el('name').textContent = name || '';
+  el('sub').textContent = sub || '';
+  el('banner').style.display = 'block';
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(function () { el('banner').style.display = 'none'; }, hold || 4000);
+}
+function describe(c) { if (c.radio) return 'Radio'; return (c.HD ? 'HD' : 'SD') + (c.VideoCodec ? '  ' + c.VideoCodec.replace('MPEG2', 'MPEG-2').replace('H264', 'H.264') : ''); }
+/* Direct mode (a test): the relay's helper puts the pictures straight onto the TV's video plane, behind
+   this page, which is made see-through. The request is only held open: closing it ends the pictures. */
+var directCtl = null;
+function stopDirect() {
+  if (directCtl) { try { directCtl.abort(); } catch (e) {} directCtl = null; }
+  subSeq = -1; el('subs').innerHTML = '';
+  document.documentElement.style.background = '';
+  document.body.style.background = '';
+}
+function startDirect(c) {
+  document.documentElement.style.background = 'transparent';
+  document.body.style.background = 'transparent';
+  directCtl = new AbortController();
+  /* HD H.264 can be decoded by the TV's hardware decoder; if that ends within a few seconds (a kind of
+     picture it does not handle), the channel is played again with the processor decoding */
+  var useHw = !!(SDMODES[sdMode].hw && (c.VideoCodec === 'H264' || c.VideoCodec === 'MPEG2') && !c.noHw), began = Date.now();
+  /* no picture size is given: the helper takes it from the decoder, so a channel need not be 1920x1080
+     or 720x576. The kind of compression comes from the HDHomeRun's list (HD is not always H.264). */
+  var hwq = useHw ? '&hw=1' + (c.VideoCodec === 'MPEG2' ? '&codec=mpeg2' : '') : '';
+  /* the optional SD effect (Green button): clean-up, steadying over time and limited sharpening, on top of
+     whichever direct mode is in use, unless that mode sets its own enhancement */
+  if (sdEnhance && !c.HD && SDMODES[sdMode].q.indexOf('enh=') < 0) hwq += sdEnhance === 2 ? A4K_Q : ENHANCE_Q;
+  if (!c.HD && shapeOf(c) === '43') hwq += '&shape=43';                 /* a 4:3 programme: bars at the sides */
+  clearTimeout(shapeTimer);
+  shapeTimer = setTimeout(function () { checkShape(c); }, 5000);
+  if (audioPick[c.GuideNumber] > 0) hwq += '&audio=' + audioPick[c.GuideNumber];   /* a sound track other than the first */
+  tracks = [];
+  lastBytes = Date.now();
+  fetch(RELAY + '/sd/' + c.GuideNumber + (c.HD ? '?size=1080&direct=1' : SDMODES[sdMode].q) + hwq, { signal: directCtl.signal }).then(function (r) {
+    if (!r.ok) {
+      /* the reason stays on screen while the page keeps trying this channel (a try that cleared it
+         would leave a dead channel black with nothing said for most of the time) */
+      r.text().then(function (why) { refused(c, refusal(why, c)); }, function () { refused(c, refusal('', c)); });
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(play, 15000);           /* keep looking, slowly, in case it comes back */
+      return;
+    }
+    if (refusedFor !== null) { refusedFor = null; msg(''); }       /* it has come back */
+    var reader = r.body.getReader();
+    (function pump() {
+      reader.read().then(function (x) {
+        lastBytes = Date.now();
+        if (!x.done) pump();
+        else if (directCtl) {
+          /* the stream ended without our asking: usually the HDHomeRun refusing a channel for a moment.
+             Try again a few times; a hardware-decoded channel that keeps ending at once goes back to
+             the processor decoding it. */
+          var lasted = Date.now() - began;
+          c.directFails = lasted > 8000 ? 1 : (c.directFails || 0) + 1;
+          if (useHw && lasted < 8000 && c.directFails >= 4) c.noHw = true;
+          /* a remembered second sound track that the channel no longer sends (audio description comes and
+             goes with the programme) would end every try at once: go back to the first track */
+          if (lasted < 8000 && c.directFails >= 2 && audioPick[c.GuideNumber] > 0) {
+            delete audioPick[c.GuideNumber];
+            save('hdhr-audio', audioPick);
+            c.directFails = 0;
+          }
+          /* it keeps trying for as long as the channel is selected: quickly at first, then every ten seconds */
+          msg(c.directFails > 1 ? 'Lost the picture on this channel. Trying again...' : '');
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(play, c.directFails > 5 ? 10000 : c.directFails > 1 ? 3000 : 1200);
+        }
+      }, function () {});
+    })();
+  }, function (err) {
+    /* the request itself failed, and not because we ended it: the helper program has gone or is restarting */
+    if (!directCtl || (err && err.name === 'AbortError')) return;
+    msg('Lost contact with Live TV\'s helper program. Trying again...');
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () { startRelay(function () { play(); }); }, 3000);
+  });
+}
+var refusedFor = null, refusedText = '';             /* the channel last refused, and what was said about it */
+function refused(c, text) {
+  if (channels[cur] !== c) return;
+  refusedFor = c.GuideNumber;
+  refusedText = text;
+  msg(text);
+}
+/* the HDHomeRun's reason for refusing a channel, in plain words */
+function refusal(why, c) {
+  var name = c.GuideNumber + '  ' + (c.GuideName || '');
+  if (/in use/i.test(why)) return 'All of the HDHomeRun\'s tuners are busy. Stop another viewer or recording, then try again.';
+  if (/unknown channel/i.test(why)) return 'The HDHomeRun no longer has channel ' + name + '. It may need a channel rescan.';
+  if (/no answer/i.test(why)) return 'The HDHomeRun is not answering. Is it switched on and connected?';
+  if (/nothing is being broadcast/i.test(why)) return 'Channel ' + name + ' is not broadcasting at the moment.';
+  return 'No signal on channel ' + name;
+}
+/* signal strength and quality of the channel on screen, from the HDHomeRun */
+function showSignal() {
+  var c = cur >= 0 ? channels[cur] : null;
+  if (!c) return;
+  get(RELAY + '/tuners.json', function (text) {
+    var list = [], t = null, i;
+    try { list = JSON.parse(text || '[]'); } catch (e) {}
+    for (i = 0; i < list.length; i++) if (list[i].VctNumber === c.GuideNumber) t = list[i];
+    showBanner(c.GuideNumber, c.GuideName,
+               (nnFresh(c) ? nnLine(c) + '      ' : '') + (t ? 'Signal ' + t.SignalStrengthPercent + '%   Quality ' + t.SignalQualityPercent + '%   Symbols ' + t.SymbolQualityPercent + '%   ' + describe(c)
+                 : 'The HDHomeRun gave no signal figures for this channel'), 8000);
+  }, 3000);
+}
+function toggleHelp(on) { el('help').style.display = on ? 'block' : 'none'; }
+function stopPlayer() {
+  stopDirect();
+  if (!obj) return;
+  try { obj.onPlayStateChange = null; obj.stop(); } catch (e) {}
+  try { obj.parentNode.removeChild(obj); } catch (e) {}
+  obj = null;
+}
+var playedIdx = -1, prevIdx = -1;                     /* the channel on screen, and the one before it */
+function play() {
+  var c = channels[cur];
+  if (playedIdx !== cur) { prevIdx = playedIdx; playedIdx = cur; }
+  clearTimeout(retryTimer);
+  stopPlayer();
+  if (refusedFor !== c.GuideNumber) refusedFor = null;
+  msg(refusedFor !== null ? refusedText : '');
+  el('radio').style.display = c.radio ? 'block' : 'none';
+  el('radioname').textContent = c.radio ? c.GuideNumber + '   ' + (c.GuideName || '') : '';
+  if (!c.radio && SDMODES[sdMode].direct && (!c.HD || SDMODES[sdMode].hd)) {
+    startDirect(c);
+    try { localStorage.setItem('hdhr-last-channel', c.GuideNumber); } catch (e) {}
+    return;
+  }
+  obj = document.createElement('object');
+  obj.id = 'v';
+  obj.type = 'video/mpeg';
+  document.body.insertBefore(obj, document.body.firstChild);
+  started = Date.now();
+  obj.onPlayStateChange = function () {
+    var st = -1;
+    try { st = obj.playState; } catch (e) {}
+    if (st === 1) { retries = 0; played = true; msg(''); }
+    if (st === 5 || st === 6) {                       /* the stream ended, or the player gave up */
+      retries++;
+      if (!played && retries >= 1) {                  /* never started: the HDHomeRun has nothing on this channel */
+        msg('No signal on channel ' + c.GuideNumber + '  ' + (c.GuideName || ''));
+        retryTimer = setTimeout(play, 15000);         /* keep looking, slowly, in case it comes back */
+      } else {
+        msg(retries > 1 ? 'No picture on this channel. Trying again…' : '');
+        retryTimer = setTimeout(play, retries > 1 ? 3000 : 800);
+      }
+    }
+  };
+  try {
+    /* SD channels are deinterlaced by the relay (the TV's own handling of 576i leaves faces fuzzy);
+       HD goes straight through. If the converted stream will not start, the plain one is used. */
+    obj.data = RELAY + (!c.radio && !c.HD && retries < 2 && SDMODES[sdMode].q !== null ? '/sd/' + c.GuideNumber + SDMODES[sdMode].q : '/ch/' + c.GuideNumber);
+    obj.play(1);
+  } catch (e) { msg('The TV\'s player could not start: ' + e); }
+  try { localStorage.setItem('hdhr-last-channel', c.GuideNumber); } catch (e) {}
+}
+function tune(i, quick) {
+  if (!channels.length) return;
+  cur = (i + channels.length) % channels.length;
+  var c = channels[cur];
+  retries = 0;
+  played = false;
+  showBanner(c.GuideNumber, c.GuideName, nnFresh(c) ? nnLine(c) : describe(c));
+  clearTimeout(tuneTimer);
+  tuneTimer = setTimeout(play, quick ? 0 : 450);     /* a quick run of presses only tunes the last one */
+  /* what is on: asked for once the channel has been stayed on for a moment, so that stepping quickly
+     through channels does not borrow a tuner for each one */
+  clearTimeout(nnTimer);
+  nnTimer = setTimeout(function () { fetchNowNext(c, true); }, 2000);
+}
+function indexOfNumber(n) {
+  for (var i = 0; i < channels.length; i++) if (channels[i].GuideNumber === n) return i;
+  return -1;
+}
+function commitDigits() {
+  clearTimeout(digitTimer);
+  var n = digits, i = indexOfNumber(n);
+  digits = '';
+  /*DEBUG-BEGIN*/
+  if (n === '9999') {                                 /* deliberate code: picture experiments on or off */
+    experiments = !experiments;
+    showBanner('', experiments ? 'Picture experiments ON' : 'Picture experiments OFF',
+               experiments ? 'Red / Green choose, Yellow change, Blue reset' : 'The colour buttons do nothing now', 6000);
+    return;
+  }
+  /*DEBUG-END*/
+  if (i >= 0) tune(i, true);
+  else showBanner(n, 'No such channel', '', 2000);
+}
+function digit(d) {
+  digits = (digits + d).slice(0, 4);
+  showBanner(digits + '_', '', 'Press OK, or wait', 2500);
+  clearTimeout(digitTimer);
+  digitTimer = setTimeout(commitDigits, 1800);
+}
+document.addEventListener('keydown', function (e) {
+  var k = e.keyCode, K = window.KeyEvent || {};
+  if (el('help').style.display === 'block') { toggleHelp(false); e.preventDefault(); return; }   /* any button closes the help */
+  if (guideOpen) { if (guideKey(k, K)) { e.preventDefault(); return; } }
+  if (listOpen) { if (listKey(k, K)) { e.preventDefault(); return; } }
+  if (setOpen) { if (setKey(k, K)) { e.preventDefault(); return; } }
+  if (k >= 48 && k <= 57) { digit(String(k - 48)); e.preventDefault(); }
+  else if (k >= 96 && k <= 105) { digit(String(k - 96)); e.preventDefault(); }
+  else if (k === 33 || k === 427 || k === K.VK_CHANNEL_UP) { step(1); e.preventDefault(); }
+  else if (k === 34 || k === 428 || k === K.VK_CHANNEL_DOWN) { step(-1); e.preventDefault(); }
+  /* the Up and Down arrows open the channel list, with the cursor already moved one row that way; the
+     channel is only changed by OK there. Channel up / down change channel directly, as before. */
+  else if (k === 38 || k === 40) {
+    if (cur >= 0) { openList(); if (listItems.length) { listSel = (Math.max(0, listSel) + (k === 40 ? 1 : -1) + listItems.length) % listItems.length; listDraw(); } }
+    e.preventDefault();
+  }
+  else if (k === 39 || k === K.VK_RIGHT) { openSettings(); e.preventDefault(); }
+  else if (k === 460 || k === K.VK_SUBTITLE) { toggleSubs(); showBanner('', 'Subtitles ' + (subsOn ? 'ON' : 'OFF'), subsOn ? 'Shown when the programme has them' : '', 4000); e.preventDefault(); }
+  else if (!experiments && (k === K.VK_YELLOW || k === 405)) { toggleShape(); e.preventDefault(); }
+  else if (k === 37 || k === K.VK_LEFT) { if (prevIdx >= 0 && prevIdx !== cur) tune(prevIdx, true); e.preventDefault(); }
+  else if (!experiments && (k === K.VK_GREEN || k === 404)) { toggleEnhance(); e.preventDefault(); }
+  else if (!experiments && (k === K.VK_RED || k === 403)) { toggleHelp(true); e.preventDefault(); }
+  else if ((!experiments && (k === K.VK_BLUE || k === 406)) || k === 457 || k === K.VK_INFO) { showSignal(); e.preventDefault(); }
+  else if (experiments && (k === K.VK_RED || k === 403)) { stepSwitch(-1); e.preventDefault(); }
+  else if (experiments && (k === K.VK_GREEN || k === 404)) { stepSwitch(1); e.preventDefault(); }
+  else if (experiments && (k === K.VK_YELLOW || k === 405)) { changeSwitch(); e.preventDefault(); }
+  else if (experiments && (k === K.VK_BLUE || k === 406)) { allNormal(); e.preventDefault(); }
+  else if (k === 13) {
+    if (digits) commitDigits();
+    else if (cur >= 0) openList();
+    e.preventDefault();
+  }
+  else if (isBack(k, K)) { leave(); e.preventDefault(); }
+});
+/* Back on the picture itself (not in a list or panel, where it only closes that): leave Live TV. The
+   channel is stopped first, so the tuner is let go at once, and the page then closes itself, which
+   returns to the TV's Home as it does for the other tiles. The TV did not do this by itself. */
+function leave() {
+  clearTimeout(tuneTimer); clearTimeout(retryTimer); clearTimeout(shapeTimer);
+  try { stopDirect(); } catch (e) {}
+  try { stopPlayer(); } catch (e) {}
+  msg('');
+  setTimeout(function () { try { window.close(); } catch (e) {} }, 300);
+}
+/* Picture experiments: the colour buttons step through switches inside the TV's video chip, to find by
+ * eye which one causes or cures a fault. Red/Green = previous/next switch, Yellow = change it,
+ * Blue = everything back to the TV's normal. The relay puts everything back when Live TV is left. */
+/* How channels reach the screen. The first is the default: HD and SD are decoded by the TV's hardware
+   decoder and put straight on the video plane by the graphics helper, which plays the sound itself
+   (lowest load, and the best picture). The second re-encodes SD for the TV's own player and
+   leaves HD to that player; the third hands everything to the TV's player untouched. The rest are picture
+   tests. Another can be chosen with the first picture switch (enter 9999) and is remembered. */
+var SDMODES = [
+  { label: 'Direct, HD and SD decoded in hardware', q: '?size=1080&direct=1', direct: true, hd: true, hw: true },
+  { label: '1080p, graphics chip + hardware encoder', q: '?size=1080&gpu=1' },
+  { label: 'Off: TV deinterlaces', q: null }
+  /*DEBUG-BEGIN*/
+  ,
+  { label: 'SD enhanced, EXAGGERATED (test)', q: '?size=1080&direct=1&enh=1&nr=1&range=3&sharp=2.5&deint=1', direct: true, hd: true, hw: true },
+  { label: 'SD: every missing line rebuilt, nothing else (test)', q: '?size=1080&direct=1&enh=1&nr=0&sharp=0&deint=2&matrix=0', direct: true, hd: true, hw: true }
+  /*DEBUG-END*/
+];
+var sdMode = 0;
+try { sdMode = parseInt(localStorage.getItem('hdhr-sd-mode-v4') || '0', 10) || 0; } catch (e) {}
+if (!SDMODES[sdMode]) sdMode = 0;
+/*DEBUG-BEGIN*/
+var SW = [
+  { name: 'SD channel conversion', local: true, values: SDMODES.map(function (m) { return m.label; }), normal: null },
+  { name: 'Film detection (deinterlacer)', node: 'pq', cmd: 'DI_FILM', values: ['OFF', 'ON'], normal: 'ON' },
+  { name: 'AI super resolution', node: 'xc', cmd: 'AISR', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Sharpening', node: 'pq', cmd: 'SHARPNESS', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Edge enhancer level', node: 'pq', cmd: 'PQ_LoadEdgeEnhancer', values: ['(as set by TV)', 'OFF', 'Low', 'Middle', 'High'], normal: null },
+  { name: 'Detail enhancer (UCD)', node: 'pq', cmd: 'UCD', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Noise reduction (DNR)', node: 'pq', cmd: 'DNR', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Noise reduction (UCNR)', node: 'pq', cmd: 'UCNR', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Noise reduction (ZNR)', node: 'pq', cmd: 'ZNR', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Smoothing filter (SPF)', node: 'pq', cmd: 'SPF', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Block-edge filter (DBK)', node: 'pq', cmd: 'DBK', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Colour edge sharpening, before', node: 'pq', cmd: 'PRE_CTI', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Colour edge sharpening, after', node: 'pq', cmd: 'POST_CTI', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Contrast enhancer (DLC)', node: 'pq', cmd: 'DLC', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Black/white stretch (BWLE)', node: 'pq', cmd: 'BWLE', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'All picture enhancement (VIP)', node: 'pq', cmd: 'VIP_ALL', values: ['ON', 'OFF'], normal: 'ON' },
+  { name: 'Media type hint', node: 'pq', cmd: 'MM_TYPE', values: ['(as set by TV)', 'MOVIE', 'NETFLIX', 'AMAZON'], normal: null },
+  { name: 'Force noise reduction (ZNR)', node: 'pq', cmd: 'ForceZnr', values: ['OFF', 'ON'], normal: 'OFF' },
+  { name: 'Noise reduction path', node: 'pq', cmd: 'DNR_PATH', values: ['(as set by TV)', 'ON', 'OFF'], normal: null },
+  { name: 'Noise reduction for poor streams (level)', node: 'pq', cmd: 'PQ_Load_Qos', values: ['(as set by TV)', '0', '1', '2', '3', '4', '5', '6', '7'], normal: null },
+  { name: 'Block and ringing filter level (ABF)', node: 'pq', cmd: 'PQ_LoadABFLevel', values: ['(as set by TV)', 'OFF', 'Low', 'Middle', 'High'], normal: null },
+  { name: 'De-jaggy level (edges)', node: 'pq', cmd: 'PQGruleTest', pre: '9 window=0 leLevelIndex=', values: ['(as set by TV)', '0', '1', '2', '3'], normal: null },
+  { name: 'Super resolution level', node: 'pq', cmd: 'PQGruleTest', pre: '10 window=0 leLevelIndex=', values: ['(as set by TV)', '0', '1', '2', '3'], normal: null },
+  { name: 'Compression clean-up level (AVC mode)', node: 'pq', cmd: 'PQGruleTest', pre: '7 window=0 leLevelIndex=', values: ['(as set by TV)', '0', '1', '2', '3'], normal: null }
+];
+/*DEBUG-END*/
+var swCur = 0, swTimer = null, experiments = false;   /* off until channel number 9999 is entered (not in a release) */
+/* The optional SD picture effect, on the Green button (when the picture experiments are off). Remembered. */
+var ENHANCE_Q = '&enh=1&nr=1&sharp=1&matrix=0&edge=0';
+/* Three settings: 0 off; 1 standard (clean-up, steadying and limited sharpening, for ordinary video);
+   2 animation (Anime4K's networks on whole frames, for cartoons and computer animation: real
+   interlaced video would show comb teeth with it, so it is a choice and never automatic). */
+var A4K_Q = '&a4k=1';
+var SD_EFFECTS = ['Off', 'Standard', 'Animation (Anime4K)'];
+var sdEnhance = 0;
+try { sdEnhance = Math.max(0, Math.min(2, parseInt(localStorage.getItem('hdhr-sd-enhance'), 10) || 0)); } catch (e) {}
+function toggleEnhance() {
+  sdEnhance = (sdEnhance + 1) % 3;
+  try { localStorage.setItem('hdhr-sd-enhance', String(sdEnhance)); } catch (e) {}
+  var c = cur >= 0 ? channels[cur] : null;
+  var applies = c && !c.HD && SDMODES[sdMode].direct;
+  showBanner('', 'SD picture effect: ' + SD_EFFECTS[sdEnhance].toUpperCase(),
+             !SDMODES[sdMode].direct ? 'Only works in the direct modes' : c && c.HD ? 'This is an HD channel: it applies to SD channels' :
+             sdEnhance === 2 ? 'For cartoons and animation on SD channels' : sdEnhance === 1 ? 'Clean-up and sharpening for SD channels' : 'SD channels as broadcast', 5000);
+  if (applies) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 600); }
+}
+/*DEBUG-BEGIN*/
+SW.forEach(function (s) { s.at = s.local ? sdMode : 0; });
+function chip(s, value, cb) {
+  var cmd = (s.cmd + '=' + (s.pre || '') + value).replace(/ /g, '%20');
+  get(RELAY + '/chip/' + s.node + '/' + cmd, function (text) { if (cb) cb(!!text); }, 3000);
+}
+function showSwitch(note) {
+  var s = SW[swCur];
+  el('swname').textContent = (swCur + 1) + ' of ' + SW.length + ':  ' + s.name;
+  el('swvalue').textContent = s.values[s.at] + (note ? '   ' + note : '');
+  el('switch').style.display = 'block';
+  clearTimeout(swTimer);
+  swTimer = setTimeout(function () { el('switch').style.display = 'none'; }, 8000);
+}
+function stepSwitch(by) { swCur = (swCur + by + SW.length) % SW.length; showSwitch(); }
+function changeSwitch() {
+  var s = SW[swCur], hdBefore = !!SDMODES[sdMode].hd;
+  s.at = (s.at + 1) % s.values.length;
+  if (s.local) {                                      /* SD conversion: remembered, and the channel is retuned */
+    sdMode = s.at;
+    try { localStorage.setItem('hdhr-sd-mode-v4', String(sdMode)); } catch (e) {}
+    var hdChanges = hdBefore || !!SDMODES[sdMode].hd;   /* the HD-too mode coming or going changes HD channels as well */
+    showSwitch(cur >= 0 && channels[cur].HD && !hdChanges ? '(this is an HD channel: no change here)' : '');
+    if (cur >= 0 && (!channels[cur].HD || hdChanges)) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 900); }
+    return;
+  }
+  if (s.values[s.at].charAt(0) === '(') { showSwitch('(takes effect after a channel change)'); return; }
+  chip(s, s.values[s.at], function (ok) { showSwitch(ok ? '' : '(the TV refused it)'); });
+  showSwitch();
+}
+function allNormal() {
+  SW.forEach(function (s) {
+    if (s.normal) { s.at = s.values.indexOf(s.normal); chip(s, s.normal); } else s.at = 0;
+  });
+  el('swname').textContent = 'All switches back to the TV\'s normal';
+  el('swvalue').textContent = 'Film detection is ON again';
+  el('switch').style.display = 'block';
+  clearTimeout(swTimer);
+  swTimer = setTimeout(function () { el('switch').style.display = 'none'; }, 6000);
+}
+/*DEBUG-END*/
+window.addEventListener('pagehide', stopPlayer);
+window.addEventListener('beforeunload', stopPlayer);
+/* the relay exits when nobody has talked to it for a few seconds: this keeps it while the page is open */
+setInterval(function () { get(RELAY + '/status', function () {}, 2000); }, 3000);
+
+/* ---- subtitles: the broadcaster's teletext subtitles, timed by the relay, drawn here ---- */
+var subsOn = false, subSeq = -1, subShown = 0;
+try { subsOn = localStorage.getItem('hdhr-subs') === '1'; } catch (e) {}
+var SUB_COLOURS = ['#000', '#f33', '#3f3', '#ff3', '#55f', '#f3f', '#3ff', '#fff'];
+function toggleSubs() {
+  subsOn = !subsOn;
+  try { localStorage.setItem('hdhr-subs', subsOn ? '1' : '0'); } catch (e) {}
+  subSeq = -1;
+  el('subs').innerHTML = '';
+}
+function drawSubs(sub) {
+  /* teletext places text on a grid 40 columns wide and 25 rows high; the grid is laid over the middle
+     three quarters of the screen's width, and double-height text takes two rows */
+  var h = '', i, l, lines = (sub && sub.lines) || [];
+  for (i = 0; i < lines.length; i++) {
+    l = lines[i];
+    h += '<div style="left:' + (240 + l.col * 36) + 'px;top:' + (l.row * 42) + 'px;font-size:' + (l.tall ? 56 : 34) + 'px;line-height:' + (l.tall ? 80 : 40) +
+         'px;color:' + (SUB_COLOURS[l.colour] || '#fff') + '">' + esc(l.text) + '</div>';
+  }
+  el('subs').innerHTML = h;
+  subShown = lines.length ? Date.now() : 0;
+}
+setInterval(function () {
+  if (!subsOn || !directCtl) return;
+  get(RELAY + '/subs', function (text) {
+    var d = null;
+    try { d = JSON.parse(text || 'null'); } catch (e) {}
+    if (!subsOn || !d || d.seq === subSeq) {
+      if (subShown && Date.now() - subShown > 12000) { el('subs').innerHTML = ''; subShown = 0; }   /* never left up for ever */
+      return;
+    }
+    subSeq = d.seq;
+    drawSubs(d.sub);
+  }, 1500);
+}, 300);
+
+/* ---- now and next: what is on the channel, from the broadcast itself, through the relay ---- */
+var nnTimer = null;
+function nnFresh(c) { return !!(c && c.nn && c.nnUntil > Date.now()); }
+function clock(seconds) {
+  var d = new Date(seconds * 1000), h = d.getHours(), m = d.getMinutes();
+  return ((h + 11) % 12 + 1) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
+}
+function nnLine(c) {
+  var n = c.nn && c.nn.now, x = c.nn && c.nn.next, t = '';
+  if (n && n.title) t = 'Now: ' + n.title + (n.start && n.duration ? '  (until ' + clock(n.start + n.duration) + ')' : '');
+  if (x && x.title) t += (t ? '      ' : '') + 'Next: ' + x.title;
+  return t || describe(c);
+}
+function fetchNowNext(c, show, done) {
+  if (!c || nnFresh(c)) { if (done) done(); return; }
+  get(RELAY + '/nownext/' + c.GuideNumber, function (text) {
+    var d = null;
+    try { d = JSON.parse(text || 'null'); } catch (e) {}
+    if (!d || (!d.now && !d.next)) { c.nn = null; c.nnTried = Date.now(); c.nnUntil = Date.now() + 60000; if (done) done(); return; }   /* not known: ask again in a minute at the earliest */
+    c.nnTried = Date.now();
+    c.nn = d;
+    c.nnUntil = d.now && d.now.start && d.now.duration && (d.now.start + d.now.duration) * 1000 > Date.now() + 30000
+              ? (d.now.start + d.now.duration) * 1000 : Date.now() + 60000;
+    if (listOpen) listDraw();
+    else if (show && channels[cur] === c && !setOpen && el('help').style.display !== 'block')
+      showBanner(c.GuideNumber, c.GuideName, nnLine(c), 6000);
+    if (done) done();
+  }, 10000);
+}
+/* when the programme on screen ends, find out what has started */
+setInterval(function () {
+  var c = cur >= 0 ? channels[cur] : null;
+  if (c && c.nn && c.nnUntil <= Date.now()) fetchNowNext(c, false);
+}, 20000);
+
+/* ---- favourites, picture shapes, the channel list and the settings panel ---- */
+function load(key, fallback) { try { var v = JSON.parse(localStorage.getItem(key)); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
+function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+function esc(t) { return String(t === undefined || t === null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function isBack(k, K) { return k === 8 || k === 27 || k === 461 || k === 10009 || k === K.VK_BACK; }
+var favs = load('hdhr-favs', []);                      /* channel numbers */
+var favStep = load('hdhr-fav-step', false);            /* channel up/down visits favourites only */
+var shapes = load('hdhr-shapes', {});                  /* the viewer's choice: channel number -> '43' or '169' */
+var autoShapes = load('hdhr-shapes-auto', {});         /* what the programme itself last said: channel number -> '43' */
+var shapeTimer = null;
+function shapeOf(c) { return shapes[c.GuideNumber] || autoShapes[c.GuideNumber] || '169'; }
+/* A few seconds into a channel the relay knows the shape the programme states for itself. If that is
+   4:3 and the viewer has made no choice for the channel, the picture is retuned once with bars, and the
+   channel is remembered as 4:3 until a programme on it says otherwise. */
+function checkShape(c) {
+  if (!c || channels[cur] !== c || c.HD || c.radio || !directCtl) return;
+  get(RELAY + '/shape', function (text) {
+    var d = null, says, had;
+    try { d = JSON.parse(text || 'null'); } catch (e) {}
+    if (!d || !d.shape || channels[cur] !== c) return;
+    says = d.shape === 43 ? '43' : '169';
+    had = autoShapes[c.GuideNumber] || '169';
+    if (says === had) return;
+    if (says === '43') autoShapes[c.GuideNumber] = '43'; else delete autoShapes[c.GuideNumber];
+    save('hdhr-shapes-auto', autoShapes);
+    if (!shapes[c.GuideNumber]) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 300); }
+  }, 2500);
+}
+var lastBytes = 0;
+function isFav(c) { return favs.indexOf(c.GuideNumber) >= 0; }
+function toggleFav(c) {
+  var i = favs.indexOf(c.GuideNumber);
+  if (i >= 0) favs.splice(i, 1); else favs.push(c.GuideNumber);
+  save('hdhr-favs', favs);
+}
+/* channel up / down: the next channel, or the next favourite when that is chosen and there are any */
+function step(dir) {
+  if (!channels.length) return;
+  var i = cur, n;
+  if (favStep && favs.length) {
+    for (n = 0; n < channels.length; n++) {
+      i = (i + dir + channels.length) % channels.length;
+      if (isFav(channels[i])) return tune(i);
+    }
+  }
+  tune(cur + dir);
+}
+/* Yellow: the shape of the picture on this channel. Broadcast SD is either wide or 4:3, and a 4:3
+   programme shown full width is stretched. Remembered for each channel. */
+function toggleShape() {
+  var c = cur >= 0 ? channels[cur] : null;
+  if (!c) return;
+  if (c.radio || c.HD || !SDMODES[sdMode].direct) {
+    showBanner('', 'Picture shape', c.radio ? 'Not for radio' : c.HD ? 'Only for SD channels: HD is always full screen' : 'Only works in the direct modes', 5000);
+    return;
+  }
+  /* the button always flips what is on screen now, and from then on the choice is the viewer's */
+  shapes[c.GuideNumber] = shapeOf(c) === '43' ? '169' : '43';
+  save('hdhr-shapes', shapes);
+  showBanner(c.GuideNumber, shapeOf(c) === '43' ? '4:3 with bars' : 'Full screen', 'Picture shape for this channel (your choice)', 5000);
+  retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 500);
+}
+
+/* the channel list: OK opens it */
+var listOpen = false, listSel = 0, listItems = [], LIST_ROWS = 11;
+/* Which channels the list shows. Green steps through them; the heading shows all four with the one in
+   use picked out, so it is plain what Green will do next. Remembered. */
+var LIST_FILTERS = [
+  { name: 'All', want: function () { return true; }, none: 'No channels' },
+  { name: 'Favourites', want: function (c) { return isFav(c); }, none: 'No favourites yet: press Green for All, then Yellow on a channel' },
+  { name: 'HD', want: function (c) { return !!c.HD && !c.radio; }, none: 'No HD channels in the list' },
+  { name: 'SD', want: function (c) { return !c.HD && !c.radio; }, none: 'No SD channels in the list' },
+  { name: 'Radio', want: function (c) { return !!c.radio; }, none: 'No radio channels in the list' }
+];
+var listFilter = Math.max(0, Math.min(LIST_FILTERS.length - 1, load('hdhr-list-filter', 0) | 0));
+function listBuild() {
+  var i;
+  listItems = [];
+  for (i = 0; i < channels.length; i++) if (LIST_FILTERS[listFilter].want(channels[i])) listItems.push(i);
+}
+function listDraw() {
+  var top = Math.max(0, Math.min(listSel - Math.floor(LIST_ROWS / 2), listItems.length - LIST_ROWS)), h = '', i, c;
+  h += '<div class="ptitle">Channels<span class="tabs">' + LIST_FILTERS.map(function (f, k) {
+         return '<span class="tab' + (k === listFilter ? ' on' : '') + '">' + f.name + '</span>'; }).join('') + '</span></div>';
+  if (!listItems.length) h += '<div class="row">' + LIST_FILTERS[listFilter].none + '</div>';
+  for (i = top; i < Math.min(listItems.length, top + LIST_ROWS); i++) {
+    c = channels[listItems[i]];
+    h += '<div class="row lrow' + (i === listSel ? ' sel' : '') + '"><span class="dot' + (listItems[i] === cur ? ' on' : '') + '"></span><span class="s">' + (isFav(c) ? '&#9733;' : '') + '</span>' + logoHtml(c, 'lg') + '<span class="n">' + esc(c.GuideNumber) +
+         '</span><span class="nm">' + esc(c.GuideName) + (nowOf(c) ? ' <span class="on">&nbsp; ' + esc(nowOf(c)) + '</span>' : '') + '</span><span class="t">' + esc(describe(c)) + '</span></div>';
+  }
+  h += '<div class="phint">OK: watch &nbsp; Right: what is on later &nbsp; Yellow: favourite &nbsp; Green: show ' +
+       LIST_FILTERS[(listFilter + 1) % LIST_FILTERS.length].name + ' &nbsp; Back: close</div>';
+  el('list').innerHTML = h;
+  listFill();
+}
+/* What is on a channel now, for its row in the list. Two sources, the second only where the first has
+   nothing:
+     1. Silicondust's guide service: one answer covers every channel it knows (asked when the list opens,
+        kept for half an hour);
+     2. the broadcast's own now-and-next. For the frequency being watched it comes with the stream and
+        costs nothing. For others the relay listens on a spare tuner for two seconds, and what it hears
+        covers every channel on that frequency. So, only for rows on screen, one at a time, and only once
+        the guide service has answered or failed, the rows still blank are asked about.
+   A row with neither simply shows no programme, as before. */
+function nowOf(c) {
+  var rows = guideUse && c ? guide.by[c.GuideNumber] : null, t = Date.now() / 1000, i;
+  if (rows) for (i = 0; i < rows.length; i++) if (rows[i].start <= t && rows[i].end > t) return rows[i].title;
+  return c && nnFresh(c) && c.nn.now && c.nn.now.title ? c.nn.now.title : '';
+}
+var listFilling = false, listGuideAsked = false;
+function listFill() {
+  var top, i, c;
+  if (!listOpen || guideOpen || listFilling || !listGuideAsked) return;
+  top = Math.max(0, Math.min(listSel - Math.floor(LIST_ROWS / 2), listItems.length - LIST_ROWS));
+  for (i = top; i < Math.min(listItems.length, top + LIST_ROWS); i++) {
+    c = channels[listItems[i]];
+    if (nowOf(c) || (c.nnTried && Date.now() - c.nnTried < 120000)) continue;    /* known, or asked about lately */
+    listFilling = true;
+    fetchNowNext(c, false, function () { listFilling = false; setTimeout(listFill, 150); });
+    return;
+  }
+}
+function openList() {
+  closeSettings();
+  listBuild();
+  listSel = Math.max(0, listItems.indexOf(cur));
+  listOpen = true;
+  el('list').style.display = 'block';
+  el('banner').style.display = 'none';
+  listDraw();
+  listGuideAsked = false;
+  guideLoad(function () { listGuideAsked = true; if (listOpen && !guideOpen) listDraw(); });
+}
+function closeList() { listOpen = false; el('list').style.display = 'none'; if (guideOpen) closeGuide(false); }
+/* ---- channel logos ----
+   Silicondust's guide service gives the address of a small logo for most channels (the same answer the
+   guide comes from). They are shown in the channel list, the banner and the guide's heading.
+   Made so that nothing looks broken without them:
+   - a logo is only ever drawn after the page has itself loaded that picture successfully, so there is
+     never a broken-picture mark or an empty box waiting for one;
+   - the space for logos is only made in the list once at least one has loaded: with the service gone,
+     unreachable or switched off ("Programme guide from: the broadcast only"), the list, banner and
+     guide look exactly as they did before logos existed;
+   - the addresses are remembered, so the logos are there at the next start without asking the guide
+     service again (it is asked again after a week, or whenever the guide is opened). */
+var logos = load('hdhr-logos', {}), logoGood = {}, logoAsked = {}, logoAny = false, logoTimer = null;
+function logoSafe(u) { return typeof u === 'string' && u.length < 200 && /^https:\/\/[A-Za-z0-9.\-]+\/[A-Za-z0-9._~\/\-%]*$/.test(u); }
+function logoCheck(u) {
+  var im;
+  if (!guideUse || !logoSafe(u) || logoAsked[u]) return;
+  logoAsked[u] = true;
+  im = new Image();
+  im.onload = function () {
+    if (!(im.naturalWidth > 0)) return;
+    logoGood[u] = true;
+    logoAny = true;
+    clearTimeout(logoTimer);                      /* several arrive together: one redraw for the lot */
+    logoTimer = setTimeout(function () {
+      if (guideOpen) guideDraw(); else if (listOpen) listDraw();
+      if (el('banner').style.display === 'block' && cur >= 0) logoBanner(channels[cur]);
+    }, 200);
+  };
+  im.src = u;
+}
+/* the logo's address for a channel if it is known to load, else '' (and it is asked for, for next time) */
+function logoOf(c) {
+  var u = c && guideUse ? logos[c.GuideNumber] : '';
+  if (!u) return '';
+  if (!logoGood[u]) { logoCheck(u); return ''; }
+  return u;
+}
+/* a logo-sized space for a row, filled if the channel has one; nothing at all while no logo has loaded */
+function logoHtml(c, cls) {
+  var u = logoOf(c);
+  return logoAny && guideUse ? '<span class="' + cls + '"' + (u ? ' style="background-image:url(&quot;' + u + '&quot;)"' : '') + '></span>' : '';
+}
+function logoBanner(c) {
+  var u = logoOf(c), b = el('blogo');
+  b.style.display = u ? 'inline-block' : 'none';
+  b.style.backgroundImage = u ? 'url("' + u + '")' : '';
+}
+function logosLearn(list) {
+  var n = 0, next = {};
+  try {
+    list.forEach(function (c) {
+      if (c && logoSafe(c.ImageURL) && (typeof c.GuideNumber === 'string' || typeof c.GuideNumber === 'number')) { next[String(c.GuideNumber)] = c.ImageURL; n++; }
+    });
+  } catch (e) { n = 0; }
+  if (!n) return;                                  /* an answer without any: what is remembered is kept */
+  logos = next;
+  save('hdhr-logos', logos);
+  save('hdhr-logos-at', Date.now());
+}
+/* ---- programme guide ----
+   What is on a channel over the coming hours, shown from the channel list (Right on a channel).
+   Three sources, tried in this order, each used only when the one before gives nothing:
+     1. Silicondust's guide service (api.hdhomerun.com), which HDHomeRun owners may use: titles, episode
+        names and descriptions for about half a day ahead. The page asks it directly, with the key the
+        HDHomeRun hands out for the purpose (it changes daily). This is the only thing Live TV ever asks
+        of the internet, and it can be switched off in the settings.
+     2. the schedule the broadcast itself carries, read by the relay (GET /schedule/<number>), where the
+        relay has it;
+     3. now and next from the broadcast, as the banner shows.
+   So the guide keeps working, with less in it, if the service changes, is switched off, or is gone:
+   a failed or odd answer is never an error here, only a reason to use the next source, and the service is
+   then left alone for ten minutes so nothing waits on it. */
+var GUIDE_API = 'https://api.hdhomerun.com/api/guide';
+var guideUse = load('hdhr-guide-service', true);
+var guide = { at: 0, by: {}, failedAt: 0, busy: false, waiting: [] };
+var guideOpen = false, guideSel = 0, guideRows = [], guideFrom = '', guideChan = null, GUIDE_ROWS = 7;
+function guideEntry(e) {
+  /* one programme, from whatever the service sent: anything missing or of the wrong kind is left out */
+  if (!e || typeof e.StartTime !== 'number' || typeof e.EndTime !== 'number' || e.EndTime <= e.StartTime) return null;
+  return { start: e.StartTime, end: e.EndTime, title: typeof e.Title === 'string' && e.Title ? e.Title : 'No title',
+           sub: [typeof e.EpisodeNumber === 'string' ? e.EpisodeNumber : '', typeof e.EpisodeTitle === 'string' ? e.EpisodeTitle : ''].filter(function (x) { return x; }).join('  '),
+           text: typeof e.Synopsis === 'string' ? e.Synopsis : '' };
+}
+function guideLoad(cb) {
+  if (guide.at && Date.now() - guide.at < 30 * 60000) { cb(true); return; }
+  if (!guideUse || (guide.failedAt && Date.now() - guide.failedAt < 10 * 60000)) { cb(false); return; }
+  guide.waiting.push(cb);
+  if (guide.busy) return;
+  guide.busy = true;
+  function done(ok) {
+    var w = guide.waiting;
+    guide.busy = false;
+    guide.waiting = [];
+    if (!ok) guide.failedAt = Date.now();
+    w.forEach(function (f) { f(ok); });
+  }
+  get(RELAY + '/discover.json', function (text) {
+    var d = null;
+    try { d = JSON.parse(text || 'null'); } catch (e) {}
+    if (!d || typeof d.DeviceAuth !== 'string' || !d.DeviceAuth) { done(false); return; }
+    get(GUIDE_API + '?DeviceAuth=' + encodeURIComponent(d.DeviceAuth) + '&Duration=12', function (body) {
+      var list = null, by = {}, n = 0;
+      try { list = JSON.parse(body || 'null'); } catch (e) {}
+      if (!list || !list.forEach) { done(false); return; }
+      try {
+        list.forEach(function (c) {
+          var rows;
+          if (!c || !c.Guide || !c.Guide.map || (typeof c.GuideNumber !== 'string' && typeof c.GuideNumber !== 'number')) return;
+          rows = c.Guide.map(guideEntry).filter(function (x) { return x; });
+          if (rows.length) { by[String(c.GuideNumber)] = rows; n++; }
+        });
+      } catch (e) { n = 0; }
+      if (!n) { done(false); return; }
+      logosLearn(list);
+      guide.by = by;
+      guide.at = Date.now();
+      guide.failedAt = 0;
+      done(true);
+    }, 8000);
+  }, 4000);
+}
+function guideCurrent(rows) {
+  var now = Date.now() / 1000;
+  return (rows || []).filter(function (r) { return r.end > now; });
+}
+/* the programmes of a channel from the best source that has any: cb(rows, where they came from) */
+function guideFor(c, cb) {
+  guideLoad(function () {
+    var rows = guideCurrent(guide.by[c.GuideNumber]);
+    if (rows.length) { cb(rows, 'From Silicondust\'s guide service'); return; }
+    get(RELAY + '/schedule/' + c.GuideNumber, function (text) {
+      var d = null, rows = [];
+      try { d = JSON.parse(text || 'null'); } catch (e) {}
+      if (d && d.events && d.events.map)
+        rows = guideCurrent(d.events.map(function (e) {
+          return e && typeof e.start === 'number' && e.duration > 0 ? { start: e.start, end: e.start + e.duration, title: String(e.title || 'No title'), sub: '', text: String(e.text || '') } : null;
+        }).filter(function (x) { return x; }));
+      if (rows.length) { cb(rows, 'From the broadcast'); return; }
+      /* last: now and next, which the banner uses too */
+      function fromNowNext() {
+        var out = [];
+        ['now', 'next'].forEach(function (k) {
+          var e = c.nn && c.nn[k];
+          if (e && e.title) out.push({ start: e.start || 0, end: (e.start || 0) + (e.duration || 0), title: e.title, sub: '', text: e.text || '' });
+        });
+        cb(out, out.length ? 'From the broadcast (now and next only)' : '');
+      }
+      if (nnFresh(c)) { fromNowNext(); return; }
+      get(RELAY + '/nownext/' + c.GuideNumber, function (t2) {
+        var d2 = null;
+        try { d2 = JSON.parse(t2 || 'null'); } catch (e) {}
+        if (d2 && (d2.now || d2.next)) { c.nn = d2; c.nnUntil = Date.now() + 60000; }
+        fromNowNext();
+      }, 10000);
+    }, 12000);
+  });
+}
+function guideTime(t) {
+  var d = new Date(t * 1000), h = d.getHours(), m = d.getMinutes();
+  return t ? (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm') : '';
+}
+function guideDraw() {
+  var c = guideChan, h, i, r, top = Math.max(0, Math.min(guideSel - Math.floor(GUIDE_ROWS / 2), guideRows.length - GUIDE_ROWS)), now = Date.now() / 1000;
+  h = '<div class="ptitle">' + (logoOf(c) ? logoHtml(c, 'lg') : '') + esc(c.GuideNumber) + ' &nbsp; ' + esc(c.GuideName) + '</div>';
+  if (!guideRows.length) h += '<div class="row">' + (guideFrom === null ? 'Looking for the programmes...' : 'No programme information for this channel') + '</div>';
+  for (i = top; i < Math.min(guideRows.length, top + GUIDE_ROWS); i++) {
+    r = guideRows[i];
+    h += '<div class="row' + (i === guideSel ? ' sel' : '') + '"><span class="gt">' + esc(guideTime(r.start)) + '</span>' + esc(r.title) +
+         (r.start <= now && r.end > now ? '<span class="t">on now</span>' : '') + '</div>';
+  }
+  r = guideRows[guideSel];
+  h += '<div class="gtext">' + (r ? (r.sub ? '<div class="gsub">' + esc(r.sub) + '</div>' : '') + esc(r.text || '') +
+       (r.end > r.start ? '<div class="gsub">' + esc(guideTime(r.start)) + ' to ' + esc(guideTime(r.end)) + '</div>' : '') : '') + '</div>';
+  h += '<div class="phint">' + (guideFrom ? esc(guideFrom) + ' &nbsp; ' : '') + 'OK: watch this channel &nbsp; Back: channel list</div>';
+  el('guide').innerHTML = h;
+}
+function openGuide(c) {
+  guideChan = c;
+  guideRows = [];
+  guideFrom = null;                                  /* null: still asking */
+  guideSel = 0;
+  guideOpen = true;
+  el('list').style.display = 'none';
+  el('guide').style.display = 'block';
+  guideDraw();
+  guideFor(c, function (rows, from) {
+    if (!guideOpen || guideChan !== c) return;
+    guideRows = rows;
+    guideFrom = from;
+    guideDraw();
+  });
+}
+function closeGuide(toList) {
+  guideOpen = false;
+  el('guide').style.display = 'none';
+  if (toList && listOpen) { el('list').style.display = 'block'; listDraw(); }
+}
+function guideKey(k, K) {
+  var n = guideRows.length;
+  if (k === 38) { if (n) guideSel = (guideSel - 1 + n) % n; }
+  else if (k === 40) { if (n) guideSel = (guideSel + 1) % n; }
+  else if (k === 33 || k === 427 || k === K.VK_CHANNEL_UP) guideSel = Math.max(0, guideSel - (GUIDE_ROWS - 1));
+  else if (k === 34 || k === 428 || k === K.VK_CHANNEL_DOWN) guideSel = Math.max(0, Math.min(n - 1, guideSel + (GUIDE_ROWS - 1)));
+  else if (k === 13) { var i = channels.indexOf(guideChan); closeGuide(false); closeList(); if (i >= 0 && i !== cur) tune(i, true); return true; }
+  else if (isBack(k, K) || k === 37) { closeGuide(true); return true; }
+  else return true;
+  guideDraw();
+  return true;
+}
+
+function listKey(k, K) {
+  var n = listItems.length;
+  if (k === 38) { if (n) listSel = (listSel - 1 + n) % n; }
+  else if (k === 40) { if (n) listSel = (listSel + 1) % n; }
+  else if (k === 33 || k === 427 || k === K.VK_CHANNEL_UP) { listSel = Math.max(0, listSel - (LIST_ROWS - 1)); }
+  else if (k === 34 || k === 428 || k === K.VK_CHANNEL_DOWN) { listSel = Math.max(0, Math.min(n - 1, listSel + (LIST_ROWS - 1))); }
+  else if (k === 13) { if (n) { var i = listItems[listSel]; closeList(); if (i !== cur) tune(i, true); else showBanner(channels[i].GuideNumber, channels[i].GuideName, describe(channels[i])); } return true; }
+  else if (k === K.VK_YELLOW || k === 405) { if (n) { toggleFav(channels[listItems[listSel]]); if (listFilter === 1) { listBuild(); listSel = Math.max(0, Math.min(listSel, listItems.length - 1)); } } }
+  else if (k === K.VK_GREEN || k === 404) { var keep = n ? listItems[listSel] : cur; listFilter = (listFilter + 1) % LIST_FILTERS.length; save('hdhr-list-filter', listFilter); listBuild(); listSel = Math.max(0, listItems.indexOf(keep)); }
+  else if (isBack(k, K) || k === 37) { closeList(); return true; }
+  else if (k === 39) { if (n) openGuide(channels[listItems[listSel]]); return true; }   /* what is on this channel later */
+  else if ((k >= 48 && k <= 57) || (k >= 96 && k <= 105)) { closeList(); return false; }    /* a number: straight to that channel */
+  else return true;                                      /* other buttons do nothing while the list is open */
+  listDraw();
+  return true;
+}
+
+/* the settings panel: Right opens it */
+var setOpen = false, setSel = 0;
+function setRows() {
+  var c = cur >= 0 ? channels[cur] : null;
+  return [
+    { k: 'Picture mode', v: SDMODES[sdMode].label, change: function (d) { pickMode((sdMode + d + SDMODES.length) % SDMODES.length); } },
+    { k: 'SD picture effect', v: SD_EFFECTS[sdEnhance], change: function () { toggleEnhance(); } },
+    { k: 'Picture shape, this channel', v: !c || c.radio || c.HD ? 'Full screen' : (shapeOf(c) === '43' ? '4:3 with bars' : 'Full screen') +
+        (shapes[c.GuideNumber] ? ' (your choice)' : autoShapes[c.GuideNumber] ? ' (as the programme says)' : ''), change: function () { toggleShape(); } },
+    { k: 'Channel up / down goes through', v: favStep ? 'Favourites only' : 'All channels', change: function () { favStep = !favStep; save('hdhr-fav-step', favStep); } },
+    { k: 'Subtitles', v: subsOn ? 'On' : 'Off', change: function () { toggleSubs(); } },
+    { k: 'Sound track, this channel', v: trackText(c), change: function (d) { nextTrack(c, d); } },
+    { k: 'Programme guide from', v: guideUse ? 'Silicondust\'s service, then the broadcast' : 'The broadcast only (nothing asked of the internet)',
+      change: function () { guideUse = !guideUse; save('hdhr-guide-service', guideUse); guide.at = 0; guide.failedAt = 0; guide.by = {}; if (!guideUse) logoAny = false; } },
+    { k: 'HDHomeRun', v: setBox || 'looking...', change: function () { pickDevice(); } },
+    { k: 'Help', v: 'the buttons', change: function () { closeSettings(); toggleHelp(true); } }
+  ];
+}
+var setBox = '';
+function setDraw() {
+  var rows = setRows(), h = '<div class="ptitle">Settings</div>', i;
+  for (i = 0; i < rows.length; i++)
+    h += '<div class="row' + (i === setSel ? ' sel' : '') + '"><span class="k">' + esc(rows[i].k) + '</span><span class="val">' + esc(rows[i].v) + '</span></div>';
+  h += '<div class="phint">Up / Down: choose &nbsp; OK or Right: change &nbsp; Left or Back: close</div>';
+  el('settings').innerHTML = h;
+}
+function openSettings() {
+  closeList();
+  setOpen = true;
+  setSel = 0;
+  el('settings').style.display = 'block';
+  el('banner').style.display = 'none';
+  setDraw();
+  /* which HDHomeRun is in use, from the relay's own one-line account */
+  get(RELAY + '/status', function (text) {
+    var m = /for (.*?), (?:a channel|nothing)/.exec(text || '');
+    setBox = m ? (/no HDHomeRun/.test(m[1]) ? 'none found on the network' : 'found at ' + m[1]) : 'no answer from the helper program';
+    if (setOpen) setDraw();
+  }, 2000);
+  /* the sound tracks of the channel that is playing */
+  get(RELAY + '/tracks', function (text) {
+    var d = null;
+    try { d = JSON.parse(text || 'null'); } catch (e) {}
+    tracks = (d && d.tracks) || [];
+    if (setOpen) setDraw();
+  }, 2000);
+}
+/* more than one HDHomeRun in the house: OK on the HDHomeRun row searches, then steps through those found */
+var devices = null, devBusy = false;
+function devLabel(d) { return (d.name || 'HDHomeRun') + (d.tuners ? ', ' + d.tuners + ' tuners' : '') + ' at ' + d.address; }
+function pickDevice() {
+  var i, cur0 = -1, next;
+  if (devBusy) return;
+  if (!devices) {
+    devBusy = true;
+    setBox = 'searching the home network...';
+    get(RELAY + '/devices.json', function (text) {
+      var d = null;
+      try { d = JSON.parse(text || 'null'); } catch (e) {}
+      devBusy = false;
+      devices = d && d.devices && d.devices.length ? d : null;
+      if (!devices) setBox = 'none found on the network';
+      else if (devices.devices.length === 1) setBox = devLabel(devices.devices[0]) + ' (the only one found)';
+      else {
+        for (i = 0; i < devices.devices.length; i++) if (devices.devices[i].address === devices.current) cur0 = i;
+        setBox = devices.devices.length + ' found. In use: ' + (cur0 >= 0 ? devLabel(devices.devices[cur0]) : devices.current) + '. OK for the next';
+      }
+      if (setOpen) setDraw();
+    }, 9000);
+    return;
+  }
+  if (devices.devices.length < 2) return;
+  for (i = 0; i < devices.devices.length; i++) if (devices.devices[i].address === devices.current) cur0 = i;
+  next = devices.devices[(cur0 + 1) % devices.devices.length];
+  devBusy = true;
+  get(RELAY + '/device/' + next.address, function (text) {
+    devBusy = false;
+    if (!text) { setBox = 'could not change HDHomeRun'; if (setOpen) setDraw(); return; }
+    devices.current = next.address;
+    setBox = 'In use: ' + devLabel(next) + '. OK for the next';
+    if (setOpen) setDraw();
+    stopPlayer();
+    cur = -1; playedIdx = -1; prevIdx = -1;
+    begin();                                            /* its own channel list, from the top */
+  }, 4000);
+}
+/* the channel's sound tracks: most have one; some have a second language or audio description */
+var tracks = [], audioPick = load('hdhr-audio', {});   /* channel number -> track index, when not the first */
+function trackName(t, i) {
+  var kind = t.kind === 3 ? ' (audio description)' : t.kind === 2 ? ' (for the hearing impaired)' : '';
+  return (i + 1) + ' of ' + tracks.length + (t.lang ? ': ' + t.lang : '') + kind;
+}
+function trackText(c) {
+  var i = c ? (audioPick[c.GuideNumber] || 0) : 0;
+  if (!c || c.radio || !SDMODES[sdMode].direct) return 'The only one';
+  if (!tracks.length) return i > 0 ? 'Track ' + (i + 1) : 'looking...';
+  if (tracks.length === 1 && i === 0) return 'The only one' + (tracks[0].lang ? ' (' + tracks[0].lang + ')' : '');
+  return trackName(tracks[Math.min(i, tracks.length - 1)], Math.min(i, tracks.length - 1));
+}
+function nextTrack(c, d) {
+  if (!c || c.radio || tracks.length < 2) return;
+  var i = ((audioPick[c.GuideNumber] || 0) + (d || 1) + tracks.length) % tracks.length;
+  if (i > 0) audioPick[c.GuideNumber] = i; else delete audioPick[c.GuideNumber];
+  save('hdhr-audio', audioPick);
+  retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(function () { var keep = tracks; play(); tracks = keep; }, 500);
+}
+function closeSettings() { setOpen = false; el('settings').style.display = 'none'; }
+function setKey(k, K) {
+  var rows = setRows();
+  if (k === 38) setSel = (setSel - 1 + rows.length) % rows.length;
+  else if (k === 40) setSel = (setSel + 1) % rows.length;
+  else if (k === 13 || k === 39) { rows[setSel].change(1); if (!setOpen) return true; }
+  else if (k === 37 || isBack(k, K)) { closeSettings(); return true; }      /* Left closes, as it does the list: Right opened it */
+  else return true;
+  setDraw();
+  return true;
+}
+/* choosing a picture mode from the settings panel: remembered, and the channel is retuned */
+function pickMode(m) {
+  sdMode = m;
+  if (typeof SW !== 'undefined') SW[0].at = m;
+  try { localStorage.setItem('hdhr-sd-mode-v4', String(sdMode)); } catch (e) {}
+  if (cur >= 0) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 700); }
+}
+/* a direct picture whose stream has gone quiet (nothing arriving for ten seconds) is started again */
+setInterval(function () {
+  if (directCtl && lastBytes && Date.now() - lastBytes > 10000) {
+    lastBytes = Date.now();
+    msg('The picture stopped arriving. Starting it again...');
+    play();
+  }
+}, 2000);
+
+function begin() {
+  get(RELAY + '/lineup.json', function (text) {
+    var list = [];
+    try { list = JSON.parse(text || '[]'); } catch (e) {}
+    /* television channels, and radio ones (sound only: no picture kind, but a sound kind) */
+    channels = list.filter(function (c) { return !c.DRM && ((c.VideoCodec && c.VideoCodec !== 'None') || (c.AudioCodec && c.AudioCodec !== 'None')); });
+    channels.forEach(function (c) { c.radio = !c.VideoCodec || c.VideoCodec === 'None'; });
+    /* the HDHomeRun's own order, by channel number, HD and SD together */
+    if (!channels.length) { msg('No HDHomeRun found on the home network, or it gave no channel list. Looking again every few seconds.'); setTimeout(begin, 5000); return; }
+    var last = null, i;
+    try { last = localStorage.getItem('hdhr-last-channel'); } catch (e) {}
+    i = last ? indexOfNumber(last) : -1;
+    tune(i >= 0 ? i : 0, true);
+    setTimeout(function () {
+      var known = 0, k;
+      for (k in logos) known++;
+      if (guideUse && (!known || Date.now() - load('hdhr-logos-at', 0) > 7 * 86400000)) guideLoad(function () {});
+    }, 6000);
+  }, 8000);
+}
+/*DEBUG-BEGIN*/
+/* For tests that press buttons with nobody at the screen: after every button, and whenever what is shown
+   changes, the page tells the relay what it is showing (GET /pagestate gives the latest back). The names:
+     t        the page's clock when this was sent (ms)       key      code of the last button, n: how many so far
+     channel  number of the channel chosen, name: its name   playing  "direct", "player" or "none"; radio: true/false
+     banner   the banner's text while it shows, else ""      msg      the centre message, else ""
+     help     the help page is up                            digits   number being typed, else ""
+     list     open, sel (number of the highlighted channel), favOnly, filter (All, Favourites, HD, SD or Radio), rows (how many listed)
+     settings open, row (name of the highlighted row), value (its value)
+     guide    open, channel, rows (how many programmes), from (which source), sel (time and title highlighted)
+     subs     subtitles switched on; subText: the subtitle on screen now
+     shape    "43" or "full" for the chosen channel          mode     the picture mode's name; enhance: SD effect on
+     favs     the favourite channels' numbers                favStep  channel up/down goes through favourites only */
+var stKey = 0, stKeys = 0, stSent = '';
+function shownText(id) { var e = el(id); return e && e.style.display === 'block' ? (e.textContent || '').replace(/\s+/g, ' ').slice(0, 160) : ''; }
+function pageState() {
+  var c = cur >= 0 ? channels[cur] : null, rows = setOpen ? setRows() : [], li = listOpen && listItems.length ? channels[listItems[listSel]] : null;
+  return {
+    key: stKey, n: stKeys, channel: c ? c.GuideNumber : '', name: c ? c.GuideName : '',
+    playing: directCtl ? 'direct' : obj ? 'player' : 'none', radio: !!(c && c.radio),
+    banner: el('banner').style.display === 'block' ? [el('num').textContent, el('name').textContent, el('sub').textContent].join(' | ').slice(0, 200) : '',
+    msg: (el('msg').textContent || '').slice(0, 160), help: el('help').style.display === 'block', digits: digits,
+    list: { open: listOpen, sel: li ? li.GuideNumber : '', favOnly: listFilter === 1, filter: LIST_FILTERS[listFilter].name, rows: listOpen ? listItems.length : 0 },
+    settings: { open: setOpen, row: rows[setSel] ? rows[setSel].k : '', value: rows[setSel] ? String(rows[setSel].v).slice(0, 80) : '' },
+    guide: { open: guideOpen, channel: guideOpen && guideChan ? guideChan.GuideNumber : '', rows: guideRows.length, from: guideFrom || '',
+             sel: guideRows[guideSel] ? guideTime(guideRows[guideSel].start) + ' ' + guideRows[guideSel].title.slice(0, 60) : '' },
+    subs: subsOn, subText: [].map.call(el('subs').children, function (d) { return d.textContent; }).join(' ').replace(/\s+/g, ' ').slice(0, 160),
+    shape: c && !c.HD && !c.radio && shapeOf(c) === '43' ? '43' : 'full', mode: SDMODES[sdMode].label, enhance: sdEnhance,
+    favs: favs.slice(0, 30), favStep: favStep
+  };
+}
+function reportState() {
+  var text;
+  try { text = JSON.stringify(pageState()); } catch (e) { text = JSON.stringify({ error: String(e) }); }
+  if (text === stSent) return;
+  stSent = text;
+  get(RELAY + '/pagestate?s=' + encodeURIComponent('{"t":' + Date.now() + ',' + text.slice(1)), function () {}, 2000);
+}
+document.addEventListener('keydown', function (e) { stKey = e.keyCode; stKeys++; setTimeout(reportState, 150); });
+setInterval(reportState, 700);
+/*DEBUG-END*/
+startRelay(function () {
+  waitForRelay(25, function (ok) {
+    if (!ok) { msg('Live TV could not start: its relay is not running on the TV. Open Live TV again once it has been started.'); return; }
+    begin();
+  });
+});
+</script>
+</body>
+</html>

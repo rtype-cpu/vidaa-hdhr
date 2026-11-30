@@ -1,0 +1,9 @@
+# Sourced by the compiler wrappers beside it: sets ZIG_EXE to the Zig compiler.
+# Order: the ZIG environment variable; the one line in tools/zig.local (a file for this PC only, never
+# committed); `zig` on the PATH.
+ZIG_EXE="${ZIG:-}"
+_here=$(dirname "$0")
+if [ -z "$ZIG_EXE" ] && [ -f "$_here/zig.local" ]; then
+  ZIG_EXE=$(sed -n '1{s/\r$//;p;}' "$_here/zig.local")
+fi
+[ -n "$ZIG_EXE" ] || ZIG_EXE=zig
