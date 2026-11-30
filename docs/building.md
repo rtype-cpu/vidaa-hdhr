@@ -57,7 +57,7 @@ page, and puts everything in `prebuilt/`, where the installer looks. By hand, th
 
 ```sh
 bash tools/tvcc -O2 -Wall -o hdhr-relay relay/*.c
-bash tools/tvcc -O2 -Wall -o tvgpu-helper src/tvgpu_helper.c -ldl -lrt -lpthread
+bash tools/tvcc -O2 -Wall -o tvgpu-helper src/tvgpu_helper.c -ldl -lrt -lpthread -lm
 ```
 
 ### Release build and test build

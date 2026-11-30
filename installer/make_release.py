@@ -44,7 +44,7 @@ ZIP_FOLDERS = ["docs", "licenses"]
 NEVER = ("tools/shot.py", "tools/rec.py", "tools/deint_model.py", "tools/enhance_try.py", "tools/motion_check.py", "tools/motion_steps.py",
          "tools/gpu_direct.c", "tools/hdhr_find.c", "tools/v4l2enc.c", "tv/direct_hd.sh", "tv/direct_hw.sh", "TESTING.md")
 # what a release build must not contain: names only the checking tools use
-DEBUG_STRINGS = (b"tvgpu-shot", b"tvgpu-rec", b"/chip/", b"/pagestate", b"hdhr-test-clip")
+DEBUG_STRINGS = (b"tvgpu-shot", b"tvgpu-rec", b"/chip/", b"/pagestate", b"hdhr-test-clip", b"tvgpu-phase")
 
 
 def find_zig(given):
@@ -138,7 +138,7 @@ def main():
     run([zig, "cc"] + TARGET + ["-O2", "-Wall"] + define + strip + ["-o", os.path.join(out, "hdhr-relay")] + sources)
     print("  graphics helper")
     run([zig, "cc"] + TARGET + ["-O2", "-Wall"] + define + strip + ["-o", os.path.join(out, "tvgpu-helper"), os.path.join(REPO, "src", "tvgpu_helper.c"),
-                                                                     "-ldl", "-lrt", "-lpthread"])
+                                                                     "-ldl", "-lrt", "-lpthread", "-lm"])
     for stray in ("hdhr-relay.pdb", "tvgpu-helper.pdb"):
         if os.path.exists(os.path.join(out, stray)):
             os.remove(os.path.join(out, stray))
@@ -171,7 +171,7 @@ def main():
         for name in ("hdhr-relay", "tvgpu-helper"):
             data = open(os.path.join(out, name), "rb").read()
             left = [s.decode() for s in DEBUG_STRINGS if s in data]
-            if left and name == "hdhr-relay":
+            if left and (name == "hdhr-relay" or "tvgpu-phase" in left):   # the phase file is acted on, not a signal: never in a release
                 sys.exit("The release build of %s still holds checking-tool names: %s" % (name, ", ".join(left)))
             if left:                              # the helper keeps the code but ignores the signals that reach it
                 print("  note         %s still holds the names %s: the code is there but switched off (its signals are ignored)" % (name, ", ".join(left)))

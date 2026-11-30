@@ -47,7 +47,7 @@
           background:center / contain no-repeat; }
   .gtext { font-size:27px; line-height:1.4; color:#e6e9ee; margin-top:14px; height:190px; overflow:hidden; }
   .gsub { color:#b8c0cc; }
-  #settings { left:340px; width:1240px; }
+  #settings { left:210px; width:1500px; }
   .ptitle { font-size:40px; margin-bottom:10px; }
   .tabs { float:right; font-size:26px; line-height:52px; }
   .tab { display:inline-block; margin-left:10px; padding:0 16px; border-radius:26px; color:#b8c0cc; border:2px solid #3a4150; }
@@ -58,7 +58,12 @@
   .row .n { display:inline-block; width:110px; font-weight:bold; }
   .row .s { display:inline-block; width:44px; color:#ffd24a; }
   .row .t { float:right; font-size:24px; color:#b8c0cc; }
-  .row .k { display:inline-block; width:470px; }
+  .row .k { display:inline-block; width:560px; }
+  /* a settings row: the label takes the room its words need (640 at least), the value what is left, cut
+     short with dots; so the two cannot run into each other whatever the lettering's width */
+  .srow { display:flex; }
+  .srow .k { flex:none; width:auto; min-width:640px; margin-right:28px; }
+  .srow .val { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .row .val { color:#ffd24a; }
   .row .on { color:#b8c0cc; font-size:26px; }
   #radio { position:absolute; left:0; top:330px; width:1920px; text-align:center; color:#fff; z-index:8; display:none; }
@@ -977,7 +982,7 @@ var setBox = '';
 function setDraw() {
   var rows = setRows(), h = '<div class="ptitle">Settings</div>', i;
   for (i = 0; i < rows.length; i++)
-    h += '<div class="row' + (i === setSel ? ' sel' : '') + '"><span class="k">' + esc(rows[i].k) + '</span><span class="val">' + esc(rows[i].v) + '</span></div>';
+    h += '<div class="row srow' + (i === setSel ? ' sel' : '') + '"><span class="k">' + esc(rows[i].k) + '</span><span class="val">' + esc(rows[i].v) + '</span></div>';
   h += '<div class="phint">Up / Down: choose &nbsp; OK or Right: change &nbsp; Left or Back: close</div>';
   el('settings').innerHTML = h;
 }

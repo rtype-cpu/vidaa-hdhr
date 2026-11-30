@@ -37,6 +37,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -1151,6 +1152,163 @@ static int sound_damaged(long long pts, long long us)
     }
     return 0;
 }
+
+/* ---- the screen's refresh ----
+ *
+ * A picture handed to the display is taken up at the screen's next refresh, and the screen refreshes by
+ * its own clock, not by the sound's. Pictures are handed over when the sound reaches their time, so where
+ * the hand-overs fall between two refreshes is a matter of chance at the start and then drifts. When
+ * they fall right on a refresh, the small unevenness of the hand-overs decides whether a picture makes
+ * this refresh or the next: the screen shows one picture twice and misses the following one, again and
+ * again, and movement lurches, while every picture was handed over exactly on time.
+ *
+ * The TV does not offer a wait for its refresh that works (both the frame buffer's and the graphics
+ * system's return at once). What it does have is an interrupt that fires once a refresh, counted in
+ * /proc/interrupts. Every two seconds this thread reads that file as fast as it can (a tenth of a
+ * millisecond a read) until the count goes up, which gives the moment of a refresh to within that tenth;
+ * two such moments give the period. From them the place of every hand-over between two refreshes is
+ * known ("phase": milliseconds since the last refresh).
+ */
+#define REFRESH_IRQ "E_INT_IRQ_DIPW"
+static volatile double refresh_expect_ms = 20.0;   /* the refresh period the display was told */
+static struct {
+    pthread_mutex_t lock;
+    double tick_ms, period_ms;                      /* a refresh moment (processor clock) and the time between two */
+    int known;
+    /* what the hand-overs of the last while looked like, for the record */
+    double sum_sin, sum_cos;
+    int seen;
+    double noted_ms;
+} refresh = { PTHREAD_MUTEX_INITIALIZER, 0, 0, 0, 0, 0, 0, 0 };
+
+static unsigned long refresh_count(int fd, char *text, int room)
+{
+    char *at, *line;
+    unsigned long count = 0;
+    int n;
+    lseek(fd, 0, SEEK_SET);
+    n = (int)read(fd, text, room - 1);
+    if (n <= 0)
+        return 0;
+    text[n] = 0;
+    if (!(at = strstr(text, REFRESH_IRQ)))
+        return 0;
+    for (line = at; line > text && line[-1] != '\n'; line--)
+        ;
+    if (!(line = strchr(line, ':')))
+        return 0;
+    for (line++; line < at; ) {                     /* the counts of every processor, added up */
+        char *end;
+        unsigned long v = strtoul(line, &end, 10);
+        if (end == line || (*end != ' ' && *end != '\t'))
+            break;
+        count += v;
+        line = end;
+    }
+    return count;
+}
+
+static void *refresh_thread(void *arg)
+{
+    static char text[65536];
+    int fd = open("/proc/interrupts", O_RDONLY);
+    (void)arg;
+    if (fd < 0 || !refresh_count(fd, text, sizeof(text))) {
+        note("the screen's refresh cannot be followed on this TV (no %s interrupt)", REFRESH_IRQ);
+        return NULL;
+    }
+    while (!stop_asked) {
+        unsigned long first = refresh_count(fd, text, sizeof(text)), now_count = first;
+        double began = now_ms(), before = began, t = began;
+        while (now_count == first && t - began < 3.0 * refresh_expect_ms) {
+            before = t;
+            now_count = refresh_count(fd, text, sizeof(text));
+            t = now_ms();
+        }
+        if (now_count != first && t - before < 1.0) {      /* a read that was held up says nothing exact */
+            double tick = (before + t) / 2;
+            pthread_mutex_lock(&refresh.lock);
+            if (refresh.tick_ms > 0) {
+                double expect_ms = refresh_expect_ms, gap = tick - refresh.tick_ms, n = floor(gap / expect_ms + 0.5);
+                if (n >= 1 && fabs(gap / n - expect_ms) < expect_ms * 0.01) {
+                    refresh.period_ms = refresh.known ? refresh.period_ms * 0.8 + (gap / n) * 0.2 : gap / n;
+                    refresh.known = 1;
+                }
+            }
+            refresh.tick_ms = tick;
+            pthread_mutex_unlock(&refresh.lock);
+        }
+        usleep(2000000);
+    }
+    close(fd);
+    return NULL;
+}
+
+/* how long after a refresh the moment `at_ms` is, or -1 if the refresh is not known */
+static double refresh_phase(double at_ms)
+{
+    double ph = -1;
+    pthread_mutex_lock(&refresh.lock);
+    if (refresh.known) {
+        ph = fmod(at_ms - refresh.tick_ms, refresh.period_ms);
+        if (ph < 0)
+            ph += refresh.period_ms;
+    }
+    pthread_mutex_unlock(&refresh.lock);
+    return ph;
+}
+
+/* a picture was handed over at `at_ms`: every ten seconds, where the hand-overs have been falling */
+static void refresh_seen(double at_ms)
+{
+    double ph = refresh_phase(at_ms), period, mean, spread;
+    if (ph < 0)
+        return;
+    pthread_mutex_lock(&refresh.lock);
+    period = refresh.period_ms;
+    pthread_mutex_unlock(&refresh.lock);
+    refresh.sum_sin += sin(ph / period * 6.283185307);
+    refresh.sum_cos += cos(ph / period * 6.283185307);
+    refresh.seen++;
+    if (!refresh.noted_ms)
+        refresh.noted_ms = at_ms;
+    if (at_ms - refresh.noted_ms < 10000.0)
+        return;
+    mean = atan2(refresh.sum_sin, refresh.sum_cos) / 6.283185307 * period;
+    if (mean < 0)
+        mean += period;
+    /* how closely they kept together: 1 = all at the same place, 0 = all over the period */
+    spread = sqrt(refresh.sum_sin * refresh.sum_sin + refresh.sum_cos * refresh.sum_cos) / refresh.seen;
+    note("refresh: pictures handed over %.1f ms after a refresh of %.3f ms (kept together %.2f)", mean, period, spread);
+    refresh.sum_sin = refresh.sum_cos = 0;
+    refresh.seen = 0;
+    refresh.noted_ms = at_ms;
+}
+
+#ifdef TVGPU_DEBUG_TOOLS
+/* For finding out which place between two refreshes is the bad one: a number of milliseconds in
+ * /tmp/tvgpu-phase moves every hand-over that much later (looked at once a second). Test builds only. */
+static long long phase_test_us(void)
+{
+    static double looked_ms;
+    static long long us;
+    double t = now_ms();
+    if (t - looked_ms > 1000.0) {
+        FILE *f = fopen("/tmp/tvgpu-phase", "r");
+        double ms = 0;
+        long long was = us;
+        looked_ms = t;
+        us = f && fscanf(f, "%lf", &ms) == 1 && ms > -100 && ms < 100 ? (long long)(ms * 1000.0) : 0;
+        if (f)
+            fclose(f);
+        if (us != was)
+            note("refresh test: hand-overs moved %+.1f ms", us / 1000.0);
+    }
+    return us;
+}
+#else
+static long long phase_test_us(void) { return 0; }
+#endif
 
 static void *sound_thread(void *arg)
 {
@@ -2292,6 +2450,7 @@ int main(int argc, char **argv)
     float shape_x = 0.0f, shape_w = 0.0f;
     long long rec_pts = 0, rec_clock_us = 0;
     double rec_clock_ms = 0, rec_flip_ms = 0, flip_max = 0, flip_sum = 0;
+    int dropped_late = 0;                           /* pictures left out because they had missed their place */
 #ifdef TVGPU_DEBUG_TOOLS
     long long save_src_pts = -1;
 #endif
@@ -2674,6 +2833,17 @@ int main(int argc, char **argv)
                          1e6 / (double)rate.frame_us, c.field[0] < 0 ? "whole frames" : "interlaced", rate.pictures, rate.pictures == 1 ? "" : "s",
                          rate.display / 1000.0);
                     display_rate(rate.display);
+                    if (rate.display > 0) {
+                        static pthread_t refresh_tid;
+                        static int refresh_started;
+                        refresh_expect_ms = 1000000.0 / (double)rate.display;
+                        pthread_mutex_lock(&refresh.lock);
+                        refresh.known = 0;
+                        refresh.tick_ms = 0;
+                        pthread_mutex_unlock(&refresh.lock);
+                        if (!refresh_started && pthread_create(&refresh_tid, NULL, refresh_thread, NULL) == 0)
+                            refresh_started = 1;
+                    }
                 }
             }
             if (rec_pts && rate.known) {
@@ -2779,7 +2949,8 @@ int main(int argc, char **argv)
                 note(is_film ? "material now judged one-moment frames (shown whole)" : "material now judged interlaced");
             rec_film = is_film;
             for (i = 0; i < rate.pictures && !late && !stop_asked && !(still && i > 0) && !(a4k.on && i > 0); i++) {
-                long long due_us = c.pts_us + offset_us + i * rate.step_us, now_us = 0;
+                long long phase_us = phase_test_us();
+                long long due_us = c.pts_us + offset_us + i * rate.step_us + phase_us, now_us = 0;
                 glBindFramebuffer(0x8D40, fbo_deint);
                 glViewport(0, 0, in_w, in_h);
                 glUseProgram(p_deint);
@@ -2838,6 +3009,37 @@ int main(int argc, char **argv)
                 }
                 {
                     double before = now_ms(), took;
+                    int drop = 0;
+                    /* One picture a refresh, never more. The display shows the pictures it is handed
+                     * one a refresh, in the order they came. Handed two within one refresh (catching up
+                     * after the clock has stepped, say, when two would go out a few milliseconds apart),
+                     * it has one more waiting than before, and stays that way: nothing ever takes one
+                     * out again except a refresh in which no picture comes. After that has happened a
+                     * few times the picture on screen is one that is already being drawn over, and
+                     * movement goes back and forth until the channel is changed.
+                     * So a full refresh period is kept between any two hand-overs (the period as
+                     * measured from the screen, where it is known). A picture that is late goes out
+                     * late, and those after it as late again; nothing is squeezed in to catch up. When
+                     * the lateness reaches a whole refresh, one picture is left out, and the next is on
+                     * time. */
+                    if (rec_flip_ms > 0 && !getenv("TVGPU_NO_SPACING")) {
+                        double period = refresh_expect_ms, earliest, late_ms;
+                        pthread_mutex_lock(&refresh.lock);
+                        if (refresh.known)
+                            period = refresh.period_ms;
+                        pthread_mutex_unlock(&refresh.lock);
+                        earliest = rec_flip_ms + period - 0.3;
+                        late_ms = (now_us - due_us) / 1000.0 + (earliest > before ? earliest - before : 0);
+                        if (!still && shown > 100 && late_ms >= period && late_ms < 400) {
+                            dropped_late++;
+                            drop = 1;
+                        } else if (earliest > before && earliest - before < 80) {
+                            usleep((unsigned)((earliest - before) * 1000.0));
+                            before = now_ms();
+                        }
+                    }
+                    if (drop)
+                        continue;                           /* not handed over: its display buffer is used for the next */
                     display_flip(next);
                     took = now_ms() - before;
                     if (!shown)
@@ -2845,8 +3047,10 @@ int main(int argc, char **argv)
                     if (rec_flip_ms > 0 && shown > 100 && (before - rec_flip_ms > rate.step_us * 0.00135 || before - rec_flip_ms < rate.step_us * 0.00065))
                         note("%.0f ms between two pictures (%.0f expected)", before - rec_flip_ms, rate.step_us / 1000.0);
                     if (!still)                             /* the still is ahead of its time: it says nothing of the clock */
-                        clock_publish(due_us - offset_us, before);
-                    if (shown > 100 && now_us - due_us > 9000 && now_us - due_us < 400000)
+                        clock_publish(due_us - offset_us - phase_us, before);
+                    if (!still)
+                        refresh_seen(before);
+                    if (shown > 100 && now_us - due_us > 9000 + (long long)(refresh_expect_ms * 1000.0) && now_us - due_us < 400000)   /* up to a refresh is the wait for its place */
                         note("picture shown %lld ms after its time", (now_us - due_us) / 1000);
                     if (shown > 100 && took > 6.0)
                         note("handing a picture to the display took %.0f ms", took);
@@ -2919,8 +3123,8 @@ int main(int argc, char **argv)
                 pthread_mutex_unlock(&queue.lock);
             }
             if (timing && (shown + skipped * 2) % 500 < 2 && shown)
-                fprintf(stderr, "tvgpu-helper: %d pictures shown, %d frames skipped as late, %s, %d waiting, %.1f ms a picture, %d%% one-moment frames\n",
-                        shown, skipped, with_sound ? "timed by the sound" : "timed by the clock (no sound)", hw_mode ? hw.pkt_count : queue.count,
+                fprintf(stderr, "tvgpu-helper: %d pictures shown, %d frames skipped as late and %d pictures left out, %s, %d waiting, %.1f ms a picture, %d%% one-moment frames\n",
+                        shown, skipped, dropped_late, with_sound ? "timed by the sound" : "timed by the clock (no sound)", hw_mode ? hw.pkt_count : queue.count,
                         draw_ms / shown, film.frames ? film.film_frames * 100 / film.frames : 0);
             if (timing && (shown + skipped * 2) % 500 < 2 && shown) {
                 fprintf(stderr, "tvgpu-helper: handing over a picture took %.2f ms on average, %.1f at most\n", flip_sum / shown, flip_max);
