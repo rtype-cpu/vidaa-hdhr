@@ -20,6 +20,7 @@
  *   GET /discover.json             the HDHomeRun's description of itself (the page reads its guide key from it)
  *   GET /schedule/<number>         the broadcast's own schedule for a channel, the coming hours
  *   GET /tracks                    the playing channel's sound tracks: language and kind of each
+ *   GET /reception                 the playing channel's reception faults (lost or damaged packets) in the last minute
  *   GET /shape                     the playing programme's stated shape (4:3 or 16:9), size and rate
  *   GET /devices.json              every HDHomeRun found on the home network, and which is in use
  *   GET /device/<address>          use that HDHomeRun from now on (remembered)
@@ -540,6 +541,7 @@ struct trim {
     double pmt_at;
     /* the channel's sound tracks, in the order the stream lists them (the order "audio=N" counts in) */
     int audio_count;
+    int audio_pid[8];
     char audio_lang[8][4];                          /* three-letter language code, or empty */
     unsigned char audio_kind[8];                    /* 0 ordinary, 2 for the hearing impaired, 3 audio description */
 };
@@ -584,6 +586,7 @@ static void read_pmt(struct trim *t, const unsigned char *sec, int len)
             t->video_pid = pid;
         if (audio) {
             if (audio_seen < 8) {
+                t->audio_pid[audio_seen] = pid;
                 t->audio_lang[audio_seen][0] = 0;
                 t->audio_kind[audio_seen] = 0;
                 for (j = i + 5; j + 1 < i + 5 + el; j += 2 + sec[j + 1])
@@ -806,7 +809,7 @@ static void pass_number(const char *key, const char *env)
         unsetenv(env);
 }
 
-static void pump_stream(int from, int to, const unsigned char *first, int nfirst, const char *number);   /* further down: "subtitles" */
+static void pump_stream(int from, int to, const unsigned char *first, int nfirst, const char *number, int audio);   /* further down: "subtitles" */
 
 static void serve_converted(int c, const char *number, int audio, int height, int width, const char *scaler, int gpu)
 {
@@ -814,7 +817,7 @@ static void serve_converted(int c, const char *number, int audio, int height, in
     char rate[16] = "25M", peak[16] = "30M", buf[16] = "6M";
     char url[96], amap[16], vf[200];
     const char *argv[56];
-    static unsigned char src_first[188];
+    static unsigned char src_first[4096];
     int src_sock = -1, src_have = 0;
     int nul, n = 0;
     double t_request = now(), t_data = 0;           /* for timing a channel start: see the log */
@@ -861,7 +864,10 @@ static void serve_converted(int c, const char *number, int audio, int height, in
     {
         /* Ask the HDHomeRun for the channel first, so that a channel with no signal is refused at once
          * instead of leaving the TV's player waiting on a stream that never starts. */
-        unsigned char probe[188];
+        /* as large as box_get's own buffer: whatever of the stream arrived together with the HDHomeRun's
+         * reply must all be kept, or the stream goes on with a piece missing and every packet after it
+         * is out of step */
+        unsigned char probe[4096];
         int have = 0, status = 0, ps = -1;
 #ifdef TVGPU_DEBUG_TOOLS
         /* For looking at a recording through the whole of Live TV (a 59.94 clip on a 50 Hz network, say):
@@ -1082,7 +1088,7 @@ static void serve_converted(int c, const char *number, int audio, int height, in
                 close(5);
                 close(c);
                 if (conv > 0)
-                    pump_stream(src_sock, inw, src_first, src_have, number);
+                    pump_stream(src_sock, inw, src_first, src_have, number, audio < 0 || audio > 7 ? 0 : audio);
                 close(inw);
                 close(src_sock);
                 _exit(0);
@@ -1138,6 +1144,7 @@ static void serve_converted(int c, const char *number, int audio, int height, in
 #define SHAPE_FILE "/dev/shm/hdhr-shape.json"       /* the playing programme's stated shape, for the page ("/shape") */
 #define PAGE_FILE "/dev/shm/hdhr-page.json"         /* what the page is showing, for button tests (not in a release) */
 #define TRACKS_FILE "/dev/shm/hdhr-tracks.json"     /* the playing channel's sound tracks, for the page ("/tracks") */
+#define RX_FILE "/dev/shm/hdhr-reception.json"      /* how well the playing channel is being received ("/reception") */
 static int trim_packet(struct trim *t, const unsigned char *p, unsigned char *out);
 static struct { long long pts; double at; char json[2600]; } subq[24];
 static int subq_n, sub_seq;
@@ -1326,9 +1333,234 @@ static void info_side(const char *number, pid_t pump)
     fprintf(stderr, "relay: programme information is coming with this stream (%s)\n", tuner);
 }
 
+/* ---- how well the channel is being received ----
+ *
+ * The HDHomeRun's signal figures can all read 100% while pieces of the broadcast are being lost. What
+ * shows the loss is the stream itself: every packet of a track carries a counter that goes up by one,
+ * so a packet that never arrived leaves a step in the count, and a packet the tuner could not make out
+ * comes marked as damaged. Both are counted here as the stream passes, a second at a time, and the page
+ * is told how many there were in the last minute ("/reception"). A count of none while the picture
+ * stutters means the fault is not in the reception.
+ */
+static struct {
+    signed char last[8192];                         /* each track's last counter, -1 before its first packet */
+    unsigned short per_second[60];
+    long second;                                    /* the second per_second[second % 60] belongs to */
+    unsigned long total;
+    unsigned short by[8192];                        /* how many on each track since the channel began */
+    long told_minute, told_at;
+    char number[16];
+    char sound[96];                                 /* the sound guard's own account of itself, for finding faults in it */
+} rx;
+
+static void rx_tell(long sec)
+{
+    FILE *f;
+    long minute = 0;
+    int i;
+    for (i = 0; i < 60; i++)
+        minute += rx.per_second[i];
+    if (minute == rx.told_minute && rx.told_at)
+        return;
+    if (!(f = fopen(RX_FILE ".tmp", "w")))
+        return;
+    fprintf(f, "{\"channel\":\"%s\",\"minute\":%ld,\"total\":%lu,\"tracks\":{", rx.number, minute, rx.total);
+    {
+        int shown = 0;                              /* which tracks they were on, for finding out why */
+        for (i = 0; i < 8192 && shown < 12; i++)
+            if (rx.by[i])
+                fprintf(f, "%s\"%d\":%u", shown++ ? "," : "", i, rx.by[i]);
+    }
+    fprintf(f, "},\"sound\":\"%s\"}\n", rx.sound);
+    fclose(f);
+    rename(RX_FILE ".tmp", RX_FILE);
+    rx.told_minute = minute;
+    rx.told_at = sec;
+}
+
+/* moves on to the second `sec`, forgetting what is more than a minute old */
+static void rx_second(long sec)
+{
+    if (sec == rx.second)
+        return;
+    if (sec - rx.second >= 60 || sec < rx.second)
+        memset(rx.per_second, 0, sizeof(rx.per_second));
+    else
+        while (++rx.second < sec)
+            rx.per_second[rx.second % 60] = 0;
+    rx.second = sec;
+    rx.per_second[sec % 60] = 0;
+    rx_tell(sec);
+}
+
+static void rx_start(const char *number)
+{
+    memset(&rx, 0, sizeof(rx));
+    memset(rx.last, -1, sizeof(rx.last));
+    snprintf(rx.number, sizeof(rx.number), "%s", number ? number : "");
+    rx.second = (long)now();
+    rx_tell(rx.second);
+}
+
+static void rx_fault(int pid)
+{
+    rx.total++;
+    if (rx.by[pid & 8191] < 65535)
+        rx.by[pid & 8191]++;
+    if (rx.per_second[rx.second % 60] < 65535)
+        rx.per_second[rx.second % 60]++;
+}
+
+/* one packet that was not marked damaged: 1 if packets before it on its track are missing */
+static int rx_packet(const unsigned char *p, int pid)
+{
+    int afc = (p[3] >> 4) & 3, cc = p[3] & 15, was = rx.last[pid], missing = 0;
+    if (pid == 0x1FFF || !(afc & 1))
+        return 0;                                   /* filler, or a packet that carries nothing: the count stands still */
+    if (was >= 0 && cc != ((was + 1) & 15) && cc != was &&
+        !((afc & 2) && p[4] > 0 && (p[5] & 0x80)))  /* a step the broadcaster announces is not a loss */
+        missing = 1;
+    rx.last[pid] = (signed char)cc;
+    return missing;
+}
+
+/* ---- damaged sound ----
+ *
+ * When a packet of the sound track is lost, the decoder is handed a piece of sound with a hole in it, and
+ * what it makes of that can be a burst of noise at full volume: a loud pop. Leaving out packets the tuner
+ * marked as damaged does not prevent it, because the loss itself makes the hole.
+ *
+ * The sound comes in parcels, each stamped with its time. So the stretch that cannot be trusted is known
+ * exactly: from the parcel the loss fell in (or from where the last whole parcel ended) to the first
+ * parcel that begins after the loss. Those two times are written down for the helper (SOUND_FAULTS: one
+ * line for each of the last few stretches, "<from> <to>" in millionths of a second, "to" -1 while it is
+ * still open), before the packets concerned are passed on, and the helper plays silence for any sound
+ * the decoder gives it from inside such a stretch. The converter is run with the stream's own times
+ * ("-copyts"), so the helper's times and these are the same.
+ */
+#define SOUND_FAULTS "/dev/shm/hdhr-sound-faults"
+/* Which track is the sound: the one being played, where the channel's table of tracks could be read
+ * (sf.pid). Where it could not (a table too long for one packet), every track whose parcels are marked
+ * as sound is watched, and a loss on any of them counts: reception faults hit them all together. */
+static struct {
+    int pid;                                        /* the sound track being played, -1 if not known */
+    struct sf_track {
+        int pid;
+        long long last, before;                     /* the times of the last two parcels, in 90000ths; -1 unknown */
+        long want, got;                             /* the last parcel's stated size, and how much of it has come */
+        int open;                                   /* index + 1 of the stretch this track has open, or 0 */
+    } track[8];
+    int tracks;
+    long long from[4], to[4];
+    int n, marked;
+} sf;
+static void sf_account(void);
+
+static void sf_write(void)
+{
+    FILE *f = fopen(SOUND_FAULTS ".tmp", "w");
+    int i;
+    if (!f)
+        return;
+    for (i = 0; i < sf.n; i++)
+        fprintf(f, "%lld %lld\n", sf.from[i] * 100 / 9, sf.to[i] < 0 ? -1LL : sf.to[i] * 100 / 9);
+    fclose(f);
+    rename(SOUND_FAULTS ".tmp", SOUND_FAULTS);
+}
+
+static struct sf_track *sf_find(int pid)
+{
+    int i;
+    for (i = 0; i < sf.tracks; i++)
+        if (sf.track[i].pid == pid)
+            return &sf.track[i];
+    return NULL;
+}
+
+/* a loss on a sound track, noticed at this moment */
+static void sf_lost(struct sf_track *t)
+{
+    long long from = t->last;
+    int i;
+    if (t->open || t->last < 0)
+        return;
+    /* the last parcel came whole: the doubt begins where it ended, a parcel's length after it began */
+    if (t->want > 0 && t->got >= t->want && t->before >= 0 && t->last > t->before && t->last - t->before < 90000)
+        from = t->last + (t->last - t->before);
+    if (sf.n == 4) {
+        memmove(sf.from, sf.from + 1, sizeof(sf.from[0]) * 3);
+        memmove(sf.to, sf.to + 1, sizeof(sf.to[0]) * 3);
+        sf.n = 3;
+        for (i = 0; i < sf.tracks; i++)
+            if (sf.track[i].open)
+                sf.track[i].open--;                 /* 0: its stretch has been pushed out and is forgotten */
+    }
+    sf.from[sf.n] = from;
+    sf.to[sf.n++] = -1;
+    t->open = sf.n;
+    sf.marked++;
+    sf_write();
+    sf_account();
+}
+
+/* one packet that was not marked damaged; `missing` if packets before it on its track were lost */
+static void sf_packet(const unsigned char *p, int pid, int missing)
+{
+    int off = payload_at(p), start;
+    struct sf_track *t;
+    if ((sf.pid >= 0 && pid != sf.pid) || off < 0)
+        return;
+    t = sf_find(pid);
+    start = (p[1] & 0x40) && off + 14 <= 188 && p[off] == 0 && p[off + 1] == 0 && p[off + 2] == 1;
+    if (!t) {
+        /* a track not seen before: taken on if this is the start of a parcel of sound */
+        if (!start || sf.tracks == 8 || !(pid == sf.pid || (p[off + 3] >= 0xC0 && p[off + 3] <= 0xDF) || p[off + 3] == 0xBD))
+            return;
+        t = &sf.track[sf.tracks++];
+        memset(t, 0, sizeof(*t));
+        t->pid = pid;
+        t->last = t->before = -1;
+        sf_account();
+    }
+    if (missing)
+        sf_lost(t);
+    if (start && (p[off + 7] & 0x80)) {
+        const unsigned char *b = p + off + 9;
+        long long pts = ((long long)((b[0] >> 1) & 7) << 30) | ((long long)b[1] << 22) | ((long long)(b[2] >> 1) << 15) |
+                        ((long long)b[3] << 7) | (b[4] >> 1);
+        if (t->open) {
+            sf.to[t->open - 1] = pts;
+            t->open = 0;
+            sf_write();
+        }
+        t->before = t->last;
+        t->last = pts;
+        t->want = ((p[off + 4] << 8) | p[off + 5]) ? 6 + ((p[off + 4] << 8) | p[off + 5]) : 0;
+        t->got = 0;
+    }
+    t->got += 188 - off;
+}
+
+static void sf_account(void)
+{
+    int i, n = snprintf(rx.sound, sizeof(rx.sound), "playing %d, watching", sf.pid);
+    for (i = 0; i < sf.tracks && n < (int)sizeof(rx.sound) - 12; i++)
+        n += snprintf(rx.sound + n, sizeof(rx.sound) - n, " %d", sf.track[i].pid);
+    snprintf(rx.sound + n, sizeof(rx.sound) - n, ", %d marked", sf.marked);
+    rx.told_at = 0;                                 /* written again at the next second */
+}
+
+/* a packet marked as damaged: if it says it belongs to a sound track, that track has lost something */
+static void sf_damaged(int pid)
+{
+    struct sf_track *t = sf_find(pid);
+    if (t && (sf.pid < 0 || pid == sf.pid))
+        sf_lost(t);
+}
+
 /* passes the HDHomeRun's stream on to the converter's input, reading the subtitles and the programme
  * information out on the way */
-static void pump_stream(int from, int to, const unsigned char *first, int nfirst, const char *number)
+static void pump_stream(int from, int to, const unsigned char *first, int nfirst, const char *number, int audio)
 {
     static unsigned char buf[188 * 512], out[188 * 512];
     static eit_t info;
@@ -1352,6 +1584,10 @@ static void pump_stream(int from, int to, const unsigned char *first, int nfirst
     sub_publish("{\"pts\":-1,\"lines\":[]}");       /* nothing left over from the last channel */
     eit_init(&info);
     eit_schedule_want(&info, 0, SCHED_HOURS);       /* every service of the frequency, for the guide */
+    rx_start(number);
+    memset(&sf, 0, sizeof(sf));
+    sf.pid = -1;
+    unlink(SOUND_FAULTS);
     signal(SIGCHLD, SIG_IGN);                       /* the side process below is not waited for */
     if (fork() == 0) {
         close(from);
@@ -1360,10 +1596,26 @@ static void pump_stream(int from, int to, const unsigned char *first, int nfirst
         _exit(0);
     }
     for (;;) {
-        int whole = have - have % 188, r;
+        int whole, r;
+        /* packets are 188 bytes and begin with 0x47. Should the stream ever be out of step with that,
+         * it is put back in step here: everything below takes packets by position. */
+        if (have >= 188 * 3 && !(buf[0] == 0x47 && buf[188] == 0x47 && buf[376] == 0x47)) {
+            int o;
+            for (o = 1; o < 188; o++)
+                if (buf[o] == 0x47 && buf[o + 188] == 0x47 && (o + 376 >= have || buf[o + 376] == 0x47))
+                    break;
+            if (o == 188)
+                o = have - have % 188 > 188 ? 188 : have;   /* no step found in this stretch: let it go by */
+            else
+                fprintf(stderr, "relay: the stream was %d bytes out of step; put back in step\n", o);
+            memmove(buf, buf + o, have - o);
+            have -= o;
+        }
+        whole = have - have % 188;
         if (whole) {
             /* the programme information is for us; the converter gets the stream without it */
             int k, n = 0, extra = 0;
+            rx_second((long)now());
             for (k = 0; k < whole; k += 188) {
                 int pid = ((buf[k + 1] & 0x1F) << 8) | buf[k + 2];
                 /* A packet the tuner could not receive properly comes marked as damaged. Its contents are
@@ -1373,9 +1625,17 @@ static void pump_stream(int from, int to, const unsigned char *first, int nfirst
                     if (!extra)
                         memcpy(out, buf, n);
                     extra = 1;
+                    rx_fault(pid);
+                    sf_damaged(pid);
                     if (++damaged == 1 || damaged % 500 == 0)
                         fprintf(stderr, "relay: %lu packets the tuner marked as damaged have been left out\n", damaged);
                     continue;
+                }
+                if (buf[k] == 0x47) {
+                    int missing = rx_packet(buf + k, pid);
+                    if (missing)
+                        rx_fault(pid);
+                    sf_packet(buf + k, pid, missing);
                 }
                 if (buf[k] == 0x47 && (pid == 0x12 || pid == 0x14)) {
                     if (!extra)
@@ -1424,6 +1684,7 @@ static void pump_stream(int from, int to, const unsigned char *first, int nfirst
                 if (look.ready) {
                     FILE *f = fopen(TRACKS_FILE ".tmp", "w");
                     told = 1;
+                    sf.pid = look.audio_count > 0 ? look.audio_pid[audio < look.audio_count ? audio : 0] : -1; sf_account();
                     if (f) {
                         fprintf(f, "{\"tracks\":[");
                         for (k = 0; k < look.audio_count; k++) {
@@ -2155,6 +2416,8 @@ int main(int argc, char **argv)
                         serve_small(c, SUBS_FILE, "{\"seq\":0,\"sub\":{\"pts\":-1,\"lines\":[]}}");
                     else if (!strcmp(path, "/shape"))                   /* the playing programme's stated shape */
                         serve_small(c, SHAPE_FILE, "{}");
+                    else if (!strcmp(path, "/reception"))               /* reception faults in the last minute */
+                        serve_small(c, RX_FILE, "{}");
                     else if (!strcmp(path, "/tracks"))                  /* the playing channel's sound tracks */
                         serve_small(c, TRACKS_FILE, "{\"tracks\":[]}");
                     else

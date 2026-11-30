@@ -59,6 +59,7 @@ get = function (url, cb) {
     else if (u === '/tuners.json') cb(JSON.stringify([{ Resource: 'tuner0', VctNumber: cur >= 0 ? channels[cur].GuideNumber : '', SignalStrengthPercent: 100, SignalQualityPercent: 100, SymbolQualityPercent: 100 }]), 200);
     else if (u === '/devices.json') cb(JSON.stringify([{ address: '192.0.2.10', name: 'HDHomeRun CONNECT QUATRO', tuners: 4, channels: SHOT_LINEUP.length }]), 200);
     else if (u === '/tracks') cb('{"tracks":[{"lang":"eng","kind":0},{"lang":"aus","kind":3}]}', 200);
+    else if (u === '/reception') cb(JSON.stringify({ channel: cur >= 0 ? channels[cur].GuideNumber : '', minute: SHOT === 'banner2' ? 4 : SHOT === 'banner3' ? 60 : 0 }), 200);
     else if (u === '/status') cb('relay for 192.0.2.10, a channel is playing', 200);
     else cb(null, 404);
   }, 20);
@@ -77,7 +78,7 @@ setTimeout(function () {
   document.body.style.background = 'transparent';
   if (SHOT === 'list') { shotKey(13); setTimeout(function () { shotKey(40); }, 1500); }
   else if (SHOT === 'guide') { shotKey(13); setTimeout(function () { shotKey(39); }, 1500); setTimeout(function () { shotKey(40); }, 2600); }
-  else if (SHOT === 'banner') { setTimeout(function () { shotKey(406); }, 1200); }
+  else if (SHOT.indexOf('banner') === 0) { setTimeout(function () { shotKey(406); }, 1200); }
   else if (SHOT === 'settings') { shotKey(39); setTimeout(function () { shotKey(40); }, 600); }
   else if (SHOT === 'help') { shotKey(403); }
 }, 1200);
@@ -89,7 +90,7 @@ if marker not in html.replace("\r\n", "\n"):
 html = html.replace("\r\n", "\n").replace(marker, stub + "\n" + marker)
 shot_page = os.path.join(work, "shot.html")
 open(shot_page, "w", encoding="utf-8").write(html)
-for scene in ("list", "guide", "banner", "settings", "help"):
+for scene in (sys.argv[5].split(",") if len(sys.argv) > 5 else ("list", "guide", "banner", "settings", "help")):
     target = os.path.join(out_dir, "%s.png" % scene)
     if os.path.exists(target):
         os.remove(target)

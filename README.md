@@ -82,7 +82,10 @@ on another model. Reports of what it says, on any TV, are welcome.
   channel being watched: no second tuner is borrowed for it. Teletext subtitles are drawn over the
   picture in the broadcaster's colours.
 - **Rides out poor reception.** Damaged packets are left out, sound is faded around a gap rather than
-  cut, and if pictures fall behind the sound the player takes a half-second pause to put them right.
+  cut, sound from a stretch where packets were lost is replaced by a moment of silence rather than
+  played as a pop, and if pictures fall behind the sound the player takes a half-second pause to put
+  them right. The Blue button says in a word how the channel is being received, counting what is
+  actually lost on the way and not only the tuner's signal figures.
 - **An installer that looks before it touches.** It checks the TV, asks before each change, keeps what
   it replaces, and can take everything off again.
 
@@ -135,7 +138,7 @@ starts nothing.
 | Right | Settings (subtitles and the sound track are chosen there) |
 | Green | Standard-definition picture effect: off, standard, or animation (Anime4K) |
 | Yellow | Picture shape: full screen, or 4:3 with bars |
-| Blue | Signal strength and quality, with what is on now and next |
+| Blue | The signal in a word (Good, Interference detected or Bad), with what is on now and next |
 | Red | Help: this list, on the TV |
 | Back | Leave Live TV |
 

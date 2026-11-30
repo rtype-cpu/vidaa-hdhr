@@ -1118,6 +1118,40 @@ static void sound_fade(unsigned char *pcm, unsigned bytes, int in)
     }
 }
 
+/* Is this piece of sound (stream time `pts`, `us` long) from a stretch the relay has marked as damaged?
+ * A packet of the sound track lost on the way leaves the decoder a piece with a hole in it, and what it
+ * makes of that can be noise at full volume. The relay sees the loss and writes down, before the decoder
+ * gets there, which stretch of the stream's time cannot be trusted (relay/hdhr-relay.c, "damaged
+ * sound"): "<from> <to>" in millionths of a second, a line for each of the last few, "to" -1 while the
+ * stretch is still open. A small file in memory, read for every piece (a few dozen times a second). */
+static int sound_damaged(long long pts, long long us)
+{
+    char text[256];
+    const char *p;
+    int fd = open("/dev/shm/hdhr-sound-faults", O_RDONLY), n;
+    if (fd < 0)
+        return 0;
+    n = (int)read(fd, text, sizeof(text) - 1);
+    close(fd);
+    if (n <= 0)
+        return 0;
+    text[n] = 0;
+    for (p = text; *p; ) {
+        long long from = 0, to = 0;
+        if (sscanf(p, "%lld %lld", &from, &to) == 2) {
+            if (to < 0)
+                to = from + 1500000;                /* still open: no longer than this without the relay closing it */
+            if (pts < to - 1000 && pts + us > from + 1000)
+                return 1;
+        }
+        while (*p && *p != '\n')
+            p++;
+        if (*p)
+            p++;
+    }
+    return 0;
+}
+
 static void *sound_thread(void *arg)
 {
     static const char *const devices[] = { "tvavs", "plug:sharespeakout" };
@@ -1169,12 +1203,12 @@ static void *sound_thread(void *arg)
         static unsigned char held[sizeof(buf)];
         unsigned held_size = 0;
         long long held_pts = 0;
-        int fade_in_next = 1, ended = 0;
+        int fade_in_next = 1, ended = 0, was_damaged = 0;
         while (!ended) {
             unsigned char head[12];
             long long pts = 0;
             unsigned size = 0;
-            int got = 0, follows = 1;
+            int got = 0, follows = 1, damaged = 0;
             if (!stop_asked && read_all(fd, head, 12) == 0) {
                 memcpy(&pts, head, 8);
                 memcpy(&size, head + 8, 4);
@@ -1189,6 +1223,10 @@ static void *sound_thread(void *arg)
                 margin_wanted = 0;
             }
             if (got) {
+                damaged = sound_damaged(pts != LLONG_MIN ? pts : have_expect ? expect_us : 0, (long long)(size / 4) * 1000000 / 48000);
+                if (damaged && !was_damaged)
+                    note("sound from a damaged stretch of the stream: silence in its place");
+                was_damaged = damaged;
                 /* a packet without a time, or one that follows on from the last, continues the count; a
                  * jump (a new programme stream, a gap in reception) restarts it from the packet's own time */
                 follows = pts == LLONG_MIN || !have_expect || llabs(pts - expect_us) < 100000;
@@ -1199,7 +1237,7 @@ static void *sound_thread(void *arg)
             }
             if (held_size) {
                 unsigned done = 0;
-                int cut = !got || !follows || margin_wanted;
+                int cut = !got || !follows || margin_wanted || damaged;
                 if (cut) {
                     sound_fade(held, held_size, 0);
                     fade_in_next = 1;
@@ -1245,10 +1283,15 @@ static void *sound_thread(void *arg)
                 margin_wanted = 0;
                 fade_in_next = 1;
             }
+            if (got && damaged) {
+                memset(buf, 0, size);               /* silence for its length, so the clock runs on */
+                fade_in_next = 1;
+            }
             if (got) {
-                if (fade_in_next)
+                if (fade_in_next && !damaged)
                     sound_fade(buf, size, 1);
-                fade_in_next = 0;
+                if (!damaged)
+                    fade_in_next = 0;
                 memcpy(held, buf, size);
                 held_size = size;
                 held_pts = pts;

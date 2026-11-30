@@ -11,6 +11,8 @@
   #num { font-size:64px; font-weight:bold; display:inline-block; min-width:130px; }
   #name { font-size:44px; display:inline-block; }
   #sub { font-size:26px; color:#b8c0cc; margin-top:6px; }
+  #rx { font-size:26px; margin-top:4px; display:none; }
+  #rx.good { color:#3ad06a; } #rx.some { color:#ffd24a; } #rx.poor { color:#ff5a4d; }
   #switch { position:absolute; right:80px; top:70px; min-width:640px; padding:20px 30px; border-radius:10px;
             background:rgba(12,14,20,0.85); color:#fff; z-index:11; display:none; }
   #swname { font-size:34px; }
@@ -80,7 +82,7 @@
 <div><b>Right</b>settings (subtitles and the sound track are chosen there)</div>
 <div><b>Green</b>SD picture effect: off, standard, or animation</div>
 <div><b>Yellow</b>picture shape: full screen or 4:3 with bars</div>
-<div><b>Blue</b>signal strength and quality, and what is on now and next</div>
+<div><b>Blue</b>the signal (good, interference or bad), and what is on now and next</div>
 <div><b>Red</b>this help</div>
 <div><b>Back</b>leave Live TV</div>
 <div class="foot">Volume and mute are the TV's own. Press any button to close this.</div></div>
@@ -89,7 +91,7 @@
 <div id="guide"></div>
 <div id="settings"></div>
 <div id="radio"><div class="big" id="radioname"></div><div class="small">Radio</div></div>
-<div id="banner"><span id="blogo"></span><span id="num"></span><span id="name"></span><div id="sub"></div></div>
+<div id="banner"><span id="blogo"></span><span id="num"></span><span id="name"></span><div id="sub"></div><div id="rx"></div></div>
 <script>
 /* Live TV from an HDHomeRun, played by the TV's own media player.
  *
@@ -140,6 +142,7 @@ function showBanner(number, name, sub, hold) {
   logoBanner(number !== '' && indexOfNumber(String(number)) >= 0 ? channels[indexOfNumber(String(number))] : null);
   el('name').textContent = name || '';
   el('sub').textContent = sub || '';
+  el('rx').style.display = 'none';
   el('banner').style.display = 'block';
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(function () { el('banner').style.display = 'none'; }, hold || 4000);
@@ -233,17 +236,42 @@ function refusal(why, c) {
   if (/nothing is being broadcast/i.test(why)) return 'Channel ' + name + ' is not broadcasting at the moment.';
   return 'No signal on channel ' + name;
 }
-/* signal strength and quality of the channel on screen, from the HDHomeRun */
+/* How well the channel on screen is being received, as one word (the Blue button).
+   Two things are looked at together:
+   - the HDHomeRun's own figures for the tuner: signal strength, signal quality, symbol quality;
+   - the relay's count of the stream's packets that were lost or came damaged in the last minute. The
+     HDHomeRun's figures can all read 100% while pieces of the broadcast are being lost, so the count
+     is what catches that.
+   Good (green): nothing lost, and the figures are high.
+   Interference detected (yellow): pieces are being lost, or the quality figures are middling, while the
+     signal is strong.
+   Bad (red): the HDHomeRun's figures are low, or a lot is being lost.
+   With neither source to go by, nothing is said. */
+function signalWord(t, lost) {
+  var q = t ? Math.min(t.SignalQualityPercent, t.SymbolQualityPercent) : null, ss = t ? t.SignalStrengthPercent : null;
+  if (q === null && lost === null) return null;
+  if ((q !== null && (q < 60 || ss < 40)) || (lost !== null && lost >= 20)) return ['poor', 'Signal: Bad'];
+  if ((lost !== null && lost > 0) || (q !== null && q < 80)) return ['some', 'Signal: Interference detected'];
+  return ['good', 'Signal: Good'];
+}
 function showSignal() {
   var c = cur >= 0 ? channels[cur] : null;
   if (!c) return;
+  showBanner(c.GuideNumber, c.GuideName, (nnFresh(c) ? nnLine(c) + '  ·  ' : '') + describe(c), 8000);
   get(RELAY + '/tuners.json', function (text) {
     var list = [], t = null, i;
     try { list = JSON.parse(text || '[]'); } catch (e) {}
-    for (i = 0; i < list.length; i++) if (list[i].VctNumber === c.GuideNumber) t = list[i];
-    showBanner(c.GuideNumber, c.GuideName,
-               (nnFresh(c) ? nnLine(c) + '      ' : '') + (t ? 'Signal ' + t.SignalStrengthPercent + '%   Quality ' + t.SignalQualityPercent + '%   Symbols ' + t.SymbolQualityPercent + '%   ' + describe(c)
-                 : 'The HDHomeRun gave no signal figures for this channel'), 8000);
+    for (i = 0; i < list.length; i++) if (list[i].VctNumber === c.GuideNumber && typeof list[i].SignalQualityPercent === 'number') t = list[i];
+    get(RELAY + '/reception', function (text2) {
+      var d = null, w, r = el('rx');
+      try { d = JSON.parse(text2 || '{}'); } catch (e) {}
+      if (cur < 0 || channels[cur] !== c || el('banner').style.display === 'none') return;
+      w = signalWord(t, d && d.channel === c.GuideNumber && typeof d.minute === 'number' ? d.minute : null);
+      if (!w) return;
+      r.className = w[0];
+      r.textContent = w[1];
+      r.style.display = 'block';
+    }, 2000);
   }, 3000);
 }
 function toggleHelp(on) { el('help').style.display = on ? 'block' : 'none'; }
