@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>How does the TV class a stream?</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+  .v { position:absolute; left:0; top:0; width:1920px; height:1080px; }
+  #bar { position:absolute; left:40px; top:30px; padding:10px 18px; background:rgba(0,0,0,0.7); color:#fff; font:28px sans-serif; z-index:10; }
+  #log { position:absolute; left:40px; bottom:30px; color:#0f0; font:16px monospace; white-space:pre-wrap; z-index:10; background:rgba(0,0,0,0.6); padding:6px 10px; }
+</style>
+</head>
+<body>
+<div id="bar">Trials: waiting for a number</div>
+<div id="log"></div>
+<script src="http://127.0.0.1:18777/hlsjs/hls.min.js"></script>
+<script>
+/* A checking page, not part of Live TV. It plays one test recording through each way the TV's browser
+   offers, so that the TV's own log can show which picture category it gives each. Number buttons choose
+   a trial; 0 stops and reports what the browser says it supports. Everything shown in green is also
+   posted to a collector on the TV (127.0.0.1:18999). */
+var H = "http://127.0.0.1:18777/";
+var F = "file:///APPS/hdhr/samples/";
+var STATES = ["stopped", "playing", "paused", "connecting", "buffering", "finished", "error"];
+var lines = [], t0 = Date.now(), cur = null, started = 0, watch = null;
+
+function send(s) { try { fetch("http://127.0.0.1:18999/", { method: "POST", mode: "no-cors", body: s + "\n" }); } catch (e) {} }
+function note(s) {
+  var l = ((Date.now() - t0) / 1000).toFixed(1) + "s " + s;
+  lines.push(l);
+  if (lines.length > 14) lines.shift();
+  document.getElementById("log").textContent = lines.join("\n");
+  send(l);
+}
+function clear() {
+  clearInterval(watch);
+  try { if (cur) { try { if (cur.stopHls) cur.stopHls(); } catch (e) {} try { if (cur.stop) cur.stop(); } catch (e) {} try { if (cur.pause) { cur.pause(); cur.removeAttribute("src"); cur.load(); } } catch (e) {}
+                   try { if (cur.release) cur.release(); } catch (e) {} if (cur.parentNode) cur.parentNode.removeChild(cur); } } catch (e) { note("clearing: " + e); }
+  cur = null;
+}
+function title(n, what) { document.getElementById("bar").textContent = "Trial " + n + ": " + what; note("=== trial " + n + ": " + what); started = Date.now(); }
+function since() { return ((Date.now() - started) / 1000).toFixed(1) + "s"; }
+
+/* the HbbTV player object, with a given type and address */
+function avObject(type, url) {
+  var o = document.createElement("object");
+  o.className = "v";
+  o.type = type;
+  document.body.insertBefore(o, document.body.firstChild);
+  cur = o;
+  try {
+    o.onPlayStateChange = function () {
+      var st = -1, err;
+      try { st = o.playState; err = o.error; } catch (e) {}
+      note("player state " + (STATES[st] || st) + (st === 6 ? ", error code " + err : "") + " after " + since());
+    };
+    o.data = url;
+    o.play(1);
+    note("play asked; type " + type + ", address " + url);
+  } catch (e) { note("could not start: " + e); }
+  watch = setInterval(function () { try { note("  still: state " + (STATES[o.playState] || o.playState) + ", position " + o.playPosition); } catch (e) {} }, 6000);
+}
+/* the web's own video element */
+function videoTag(url, type) {
+  var v = document.createElement("video");
+  v.className = "v";
+  ["loadstart", "loadedmetadata", "canplay", "playing", "waiting", "stalled", "ended", "error", "abort", "emptied"].forEach(function (ev) {
+    v.addEventListener(ev, function () {
+      note("video element: " + ev + " after " + since() + (ev === "error" && v.error ? ", code " + v.error.code + " " + (v.error.message || "") : "") +
+           (ev === "loadedmetadata" || ev === "playing" ? ", " + v.videoWidth + "x" + v.videoHeight : ""));
+    });
+  });
+  document.body.insertBefore(v, document.body.firstChild);
+  cur = v;
+  if (type) { var s = document.createElement("source"); s.src = url; s.type = type; v.appendChild(s); } else v.src = url;
+  note("video element asked; " + (type ? "type " + type + ", " : "") + "address " + url);
+  try { var p = v.play(); if (p && p.catch) p.catch(function (e) { note("play() refused: " + e); }); } catch (e) { note("play() threw: " + e); }
+  watch = setInterval(function () { note("  still: time " + v.currentTime.toFixed(1) + ", ready " + v.readyState + ", network " + v.networkState); }, 6000);
+}
+/* the video element fed in pieces by the page itself: hls.js reads the playlist, repacks each piece
+   and hands it to the browser's streaming interface (Media Source Extensions), as video sites do */
+function pieces(url) {
+  var ms = window.MediaSource || window.ManagedMediaSource, sup = [];
+  ['video/mp4; codecs="avc1.640028"', 'video/mp4; codecs="avc1.640028,mp4a.40.2"', 'audio/mp4; codecs="mp4a.40.2"', 'audio/mpeg', 'audio/mp4; codecs="mp3"', 'video/mp4; codecs="mp2v"', 'video/mp2t'].forEach(function (t) {
+    try { sup.push(t.replace(/video\/mp4; codecs=|audio\/mp4; codecs=/, "") + "=" + (ms ? ms.isTypeSupported(t) : "none")); } catch (e) {}
+  });
+  note("streaming interface takes: " + sup.join("  "));
+  if (!window.Hls) { note("hls.js is not loaded"); return; }
+  note("hls.js " + Hls.version + ", supported here: " + Hls.isSupported());
+  var v = document.createElement("video");
+  v.className = "v";
+  ["loadedmetadata", "playing", "waiting", "stalled", "ended", "error"].forEach(function (ev) {
+    v.addEventListener(ev, function () {
+      note("video element: " + ev + " after " + since() + (ev === "error" && v.error ? ", code " + v.error.code + " " + (v.error.message || "") : "") +
+           (ev === "loadedmetadata" || ev === "playing" ? ", " + v.videoWidth + "x" + v.videoHeight : ""));
+    });
+  });
+  document.body.insertBefore(v, document.body.firstChild);
+  cur = v;
+  var h = new Hls({ enableWorker: false });
+  v.stopHls = function () { try { h.destroy(); } catch (e) {} };
+  h.on(Hls.Events.MANIFEST_PARSED, function (e, d) { note("playlist read: " + d.levels.length + " level(s)"); });
+  h.on(Hls.Events.BUFFER_CODECS, function (e, d) { var o = []; for (var k in d) o.push(k + ": " + (d[k].container || "") + " " + (d[k].codec || d[k].levelCodec || "")); note("what it will feed: " + o.join("; ")); });
+  h.on(Hls.Events.FRAG_BUFFERED, function (e, d) { note("piece " + d.frag.sn + " handed over after " + since()); });
+  h.on(Hls.Events.ERROR, function (e, d) { note("hls.js " + (d.fatal ? "FATAL " : "") + "error: " + d.type + " / " + d.details + (d.error ? " (" + d.error.message + ")" : "")); });
+  h.loadSource(url);
+  h.attachMedia(v);
+  try { var p = v.play(); if (p && p.catch) p.catch(function (e) { note("play() refused: " + e); }); } catch (e) { note("play() threw: " + e); }
+  function ranges(b) { var o = []; try { for (var i = 0; i < b.length; i++) o.push(b.start(i).toFixed(2) + "-" + b.end(i).toFixed(2)); } catch (e) {} return o.join(", ") || "none"; }
+  var nudged = false;
+  watch = setInterval(function () {
+    note("  still: time " + v.currentTime.toFixed(2) + ", ready " + v.readyState + ", paused " + v.paused + ", buffered " + ranges(v.buffered));
+    if (!nudged && v.buffered.length && (v.currentTime < v.buffered.start(0) || v.readyState < 3)) {
+      nudged = true;
+      try { v.currentTime = v.buffered.start(0) + 0.1; note("  moved to the start of what is buffered: " + v.currentTime.toFixed(2)); v.play(); } catch (e) { note("  could not move: " + e); }
+    }
+  }, 3000);
+}
+/* the broadcast object, given a channel that is only an address */
+function broadcast(idType, url) {
+  var b;
+  try {
+    b = window.oipfObjectFactory && oipfObjectFactory.createVideoBroadcastObject ? oipfObjectFactory.createVideoBroadcastObject() : null;
+    if (!b) { b = document.createElement("object"); b.type = "video/broadcast"; }
+  } catch (e) { note("no broadcast object: " + e); return; }
+  b.className = "v";
+  document.body.insertBefore(b, document.body.firstChild);
+  cur = b;
+  try { note("broadcast object: play state " + b.playState + ", members " + ["setChannel", "createChannelObject", "bindToCurrentChannel", "getChannelConfig", "currentChannel"].filter(function (k) { return k in b; }).join(" ")); } catch (e) { note("reading it: " + e); }
+  try { b.onChannelChangeSucceeded = function (ch) { note("channel change SUCCEEDED after " + since() + (ch ? ", channel type " + ch.channelType + " id type " + ch.idType : "")); }; } catch (e) {}
+  try { b.onChannelChangeError = function (ch, err) { note("channel change ERROR " + err + " after " + since()); }; } catch (e) {}
+  try { b.onPlayStateChange = function (st, err) { note("broadcast state " + st + (err !== undefined ? ", error " + err : "") + " after " + since()); }; } catch (e) {}
+  var ch = null;
+  try { ch = b.createChannelObject(idType, undefined, undefined, undefined, undefined, url); note("channel object made (six-argument form): " + (ch ? "id type " + ch.idType + ", ipBroadcastID " + ch.ipBroadcastID : ch)); }
+  catch (e) { note("six-argument createChannelObject threw: " + e); }
+  if (!ch) {
+    try { ch = b.createChannelObject(idType, url, 0); note("channel object made (three-argument form): " + (ch ? "id type " + ch.idType : ch)); }
+    catch (e) { note("three-argument createChannelObject threw: " + e); }
+  }
+  if (!ch) return;
+  try { b.setChannel(ch, false, ""); note("setChannel asked; id type " + idType + ", address " + url); } catch (e) { note("setChannel threw: " + e); }
+  watch = setInterval(function () { try { note("  still: broadcast state " + b.playState); } catch (e) {} }, 6000);
+}
+function report() {
+  var f = window.oipfObjectFactory, out = [];
+  ["video/broadcast", "video/mpeg", "video/mp4", "video/mp2t", "application/vnd.apple.mpegurl", "application/x-mpegURL", "application/dash+xml",
+   "application/oipfConfiguration", "application/oipfCapabilities", "application/vnd.oipf.ContentAccessStreaming+xml"].forEach(function (t) {
+    try { out.push(t + "=" + (f ? f.isObjectSupported(t) : "?")); } catch (e) { out.push(t + " threw"); }
+  });
+  note("objects supported: " + out.join("  "));
+  try {
+    var cc = f.createChannelConfig ? f.createChannelConfig() : null;
+    note("channel config: " + (cc ? "channels " + (cc.channelList ? cc.channelList.length : "?") + ", current " + (cc.currentChannel ? cc.currentChannel.name : cc.currentChannel) : cc));
+  } catch (e) { note("channel config threw: " + e); }
+  try {
+    var caps = f.createCapabilitiesObject ? f.createCapabilitiesObject() : null, x = caps && caps.xmlCapabilities;
+    var text = x ? new XMLSerializer().serializeToString(x) : "";
+    note("capabilities: " + text.length + " characters; IPTV mentioned: " + /iptv|ID_IPTV|ipBroadcast/i.test(text) + "; broadcast types: " + (text.match(/<broadcast[^>]*>[^<]*<\/broadcast>/g) || []).join(" "));
+    for (var i = 0; i < text.length && i < 6000; i += 900) send("CAPS " + text.slice(i, i + 900));
+  } catch (e) { note("capabilities threw: " + e); }
+  try { note("His_getSource: " + (typeof His_getSource === "function" ? JSON.stringify(His_getSource()) : typeof His_getSource)); } catch (e) { note("His_getSource threw: " + e); }
+  try { note("Hisense_GetTunerSupport: " + (typeof Hisense_GetTunerSupport === "function" ? JSON.stringify(Hisense_GetTunerSupport()) : "none")); } catch (e) { note("Hisense_GetTunerSupport threw: " + e); }
+}
+var TRIALS = {
+  1: ["player object, video/mpeg, recording as a file (what Live TV's fallback does)", function () { avObject("video/mpeg", F + "ch34s.ts"); }],
+  2: ["video element fed in pieces by the page (hls.js over the browser's streaming interface)", function () { pieces(H + "hls/index.m3u8"); }],
+  3: ["player object, video/mpeg type, playlist over http", function () { avObject("video/mpeg", H + "hls/index.m3u8"); }],
+  4: ["video element, playlist over http", function () { videoTag(H + "hls/index.m3u8"); }],
+  5: ["video element, recording over http", function () { videoTag(H + "ch34s.ts"); }],
+  6: ["broadcast object, channel by address (ID_IPTV_URI, 41), recording over http", function () { broadcast(41, H + "ch34s.ts"); }],
+  7: ["broadcast object, channel by address (41), playlist over http", function () { broadcast(41, H + "hls/index.m3u8"); }],
+  8: ["video element fed in pieces by the page, picture only (no sound track)", function () { pieces(H + "hlsv/index.m3u8"); }],
+  9: ["player object, video/mpeg, recording over http", function () { avObject("video/mpeg", H + "ch34s.ts"); }]
+};
+document.addEventListener("keydown", function (e) {
+  var k = e.keyCode, n = k >= 48 && k <= 57 ? k - 48 : k >= 96 && k <= 105 ? k - 96 : -1;
+  if (n < 0) { if (k !== 8 && k !== 461 && k !== 27) note("key " + k); return; }
+  e.preventDefault();
+  clear();
+  if (n === 0) { document.getElementById("bar").textContent = "Stopped; reporting what the browser offers"; note("=== stopped"); report(); return; }
+  title(n, TRIALS[n][0]);
+  setTimeout(TRIALS[n][1], 400);
+});
+note(navigator.userAgent.replace(/.*VIDAA/, "VIDAA"));
+note("ready: number buttons choose a trial");
+</script>
+</body>
+</html>

@@ -1,9 +1,8 @@
 /* hdhr-relay: sits between an HDHomeRun and the TV's own media player.
  *
- * The TV's player stalls after a few seconds on a broadcast transport stream as the HDHomeRun sends
- * it, because of the extra streams in it (teletext, further sound tracks, broadcaster data). This
- * relay passes on only the picture and one sound track and rewrites the programme table to match.
- * Nothing is re-encoded.
+ * For the TV's player it passes on only the picture and the chosen sound track of a channel, and
+ * rewrites the programme table to match, so the player is not left to choose among teletext, further
+ * sound tracks and broadcaster data. Nothing is re-encoded.
  *
  *   GET /ch/<number>[?audio=<n>]   the channel, trimmed, as an endless video/mpeg stream
  *   GET /sd/<number>[?audio=<n>]   the channel deinterlaced here to 576p50 (for SD channels);
@@ -128,10 +127,13 @@ static int chip_command(const char *node, const char *cmd)
     return chip_write(node, cmd);
 }
 
+static void broadcast_processing(int on);
+
 static void restore_chip(void)
 {
     char cmd[64];
     chip_write("pq", "ForceZnr=OFF");
+    broadcast_processing(0);
     while (n_off > 0) {
         n_off--;
         snprintf(cmd, sizeof(cmd), "%s=ON", turned_off[n_off][1]);
@@ -143,6 +145,73 @@ static void film_detection(int on)
 {
     if (film_control)
         chip_command("pq", on ? "DI_FILM=ON" : "DI_FILM=OFF");
+}
+
+/* ---- the TV's own player, with a broadcast's picture processing ----
+ *
+ * The TV keeps a table of picture categories (its tuner's channels, files, network video, each HDMI
+ * format ...) and sets its deinterlacing, scaling, noise reduction and sharpening by category. What its
+ * media player shows is put in a "multimedia" category whatever the page asks for: a file, a stream,
+ * HLS, the web's video element all end there. That category has film detection on, which combs
+ * ordinary video. The category the TV's own tuner gets for a full-HD interlaced picture,
+ * "DTV_FHD_I_DS", is the same but for film detection off and sharpening meant for broadcasts, and it
+ * fits how the media player hands pictures on (enlarged already, so the SD broadcast categories do not
+ * fit: tried, and no better).
+ *
+ * The picture debug node takes "FORCE_SRC_IDX=<number>" to make the TV use one category, and
+ * "FORCE_SRC_IDX=RESET" to give the choice back. (What it prints on being used, "MMDS force frame",
+ * says something else; the category the TV then loads is the one asked for.) So while an interlaced
+ * channel is going to the TV's own player the broadcast category is forced, and it is given back when
+ * the channel stops, on a channel change and when the relay exits.
+ *
+ * The number is looked up by name in the TV's own table (/vendormodel/pq/Main_Text.bin), never
+ * assumed: on a TV whose table has no such name nothing is forced.
+ */
+static int broadcast_category(void)
+{
+    static int found = -2;
+    static unsigned char text[1 << 20];
+    FILE *f;
+    size_t n, i;
+    unsigned count, k;
+    if (found != -2)
+        return found;
+    found = -1;
+    if (!(f = fopen("/vendormodel/pq/Main_Text.bin", "rb")))
+        return found;
+    n = fread(text, 1, sizeof(text), f);
+    fclose(f);
+    for (i = 0; i + 32 < n; i++)
+        if (!memcmp(text + i, "INPUTSRCTYPE", 12))
+            break;
+    if (i + 32 >= n)
+        return found;
+    i += 16;
+    count = text[i] | (text[i + 1] << 8);
+    for (k = 0; k < count && i + 2 + (k + 1) * 6 <= n; k++) {
+        const unsigned char *e = text + i + 2 + k * 6;
+        unsigned len = e[0] | (e[1] << 8);
+        size_t off = e[2] | (e[3] << 8) | (e[4] << 16) | ((size_t)e[5] << 24);
+        if (off + 13 <= n && len >= 12 && !memcmp(text + off, "DTV_FHD_I_DS", 12) && (len == 12 || text[off + 12] == 0)) {
+            found = (int)k;
+            break;
+        }
+    }
+    return found;
+}
+
+/* on = 1: the TV's player is to treat what it shows as a broadcast; 0: the TV chooses again */
+static void broadcast_processing(int on)
+{
+    char cmd[40];
+    int idx = film_control ? broadcast_category() : -1;
+    if (idx < 0)
+        return;
+    if (on)
+        snprintf(cmd, sizeof(cmd), "FORCE_SRC_IDX=%d", idx);
+    else
+        snprintf(cmd, sizeof(cmd), "FORCE_SRC_IDX=RESET");
+    chip_write("pq", cmd);
 }
 
 static void info_release(void);
@@ -685,9 +754,22 @@ static int trim_packet(struct trim *t, const unsigned char *p, unsigned char *ou
 
 /* ---- serving ---- */
 
+/* the passed-on channel's video says it may hold interlaced pictures: once, the TV's player is told to
+ * process it as a broadcast */
+static void channel_kind(void *user, const struct shape_info *info)
+{
+    int *done = user;
+    if (info->interlaced == 1 && !*done) {
+        broadcast_processing(1);
+        *done = 1;
+    }
+}
+
 static void serve_channel(int c, const char *number, int want_audio, int head_only)
 {
     static unsigned char in[188 * 348], out[188 * 348 * 2 + 376];
+    static shape_t kind;                            /* only to learn whether the video is interlaced */
+    int kind_done = 0;
     struct trim t;
     char path[64];
     int s, have = 0, status = 0, r, i, one = 1;
@@ -716,6 +798,7 @@ static void serve_channel(int c, const char *number, int want_audio, int head_on
     memset(&t, 0, sizeof(t));
     t.pmt_pid = t.video_pid = -1;
     t.want_audio = want_audio;
+    shape_init(&kind, 0, channel_kind, &kind_done);
     for (;;) {
         int used = 0, n = 0;
         /* find packet starts: 0x47 here and one packet on */
@@ -724,6 +807,8 @@ static void serve_channel(int c, const char *number, int want_audio, int head_on
                 used++;
                 continue;
             }
+            if (!kind_done)
+                shape_feed(&kind, in + used);   /* before the packet goes on: the TV's player sets itself up when it arrives */
             n += trim_packet(&t, in + used, out + n);
             used += 188;
         }
@@ -738,6 +823,8 @@ static void serve_channel(int c, const char *number, int want_audio, int head_on
     }
     (void)i;
     close(s);
+    if (kind_done)
+        broadcast_processing(0);
 }
 
 /* An SD channel, deinterlaced here instead of by the TV.
@@ -2264,6 +2351,8 @@ int main(int argc, char **argv)
                 film_detection(0);
                 film_done = 1;
             }
+            if (is_channel && !head_only)
+                broadcast_processing(0);                       /* whatever the last channel had set: the new one decides for itself */
             if (is_channel && !head_only && viewer > 0) {      /* one viewer: the old channel's tuner is let go first */
                 /* ask it to stop; a converter that is stuck (waiting on a pipe, say) does not answer, so
                  * after a second and a half it is stopped outright */

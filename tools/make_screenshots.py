@@ -1,6 +1,6 @@
 """Makes pictures of the page for the read-me, on the PC, without the TV.
 
-    python tools/make_screenshots.py <lineup.json> <guide.json> <output folder> [<browser>]
+    python tools/make_screenshots.py <lineup.json> <guide.json> <output folder> [<browser>] [<scenes>]
 
 The page (its release form) is opened in a headless browser at the TV's size, 1920x1080, with the
 relay's answers supplied from two files fetched beforehand:
@@ -8,13 +8,19 @@ relay's answers supplied from two files fetched beforehand:
     guide.json    Silicondust's guide answer         (what the page itself asks for)
 so the lists show real channels and programmes as they were when the files were fetched. Channel logos
 are loaded from Silicondust's picture server by the page, as on the TV. No broadcast picture is used:
-the video plane behind the page is stood in for by a plain backdrop.
+the video plane behind the page is stood in for by a plain backdrop, or by a picture of one's own
+named in SHOT_BACKDROP (a 1920x1080 image, for the read-me a public-domain photograph, so that no
+broadcaster's programme is shown).
+
+<scenes>, comma separated, chooses among: list, guide, banner, settings, settings2 (the settings
+panel in the TV's-own-player picture mode), help.
 
 One picture is saved for each scene: the channel list, the guide, the banner, the settings panel and
 the help screen. The browser is Microsoft Edge or Chrome (found in their usual places, or named).
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,8 +45,9 @@ guide = json.load(open(guide_path, encoding="utf-8"))
 STUB = r"""
 /* ---- for the read-me's pictures only: the relay's answers come from two files, nothing is played ---- */
 var SHOT_LINEUP = %s, SHOT_GUIDE = %s, SHOT = (location.hash || '#list').slice(1);
-try { localStorage.clear(); localStorage.setItem('hdhr-favs', JSON.stringify(['28', '30', '33'])); localStorage.setItem('hdhr-last-channel', '30'); } catch (e) {}
+try { localStorage.clear(); if (SHOT === 'settings2') localStorage.setItem('hdhr-sd-mode-v5', '1'); localStorage.setItem('hdhr-favs', JSON.stringify(['28', '30', '33'])); localStorage.setItem('hdhr-last-channel', '30'); } catch (e) {}
 favs = ['28', '30', '33'];
+if (SHOT === 'settings2') sdMode = 1;      /* the settings panel in the TV's-own-player picture mode */
 function shotNowNext(n) {
   var t = Date.now() / 1000, g = null, i, now = null, next = null;
   SHOT_GUIDE.forEach(function (c) { if (String(c.GuideNumber) === n) g = c.Guide; });
@@ -70,7 +77,8 @@ window.fetch = function () { return new Promise(function () {}); };       /* a c
 function shotKey(k) { var e = document.createEvent('Event'); e.initEvent('keydown', true, true); e.keyCode = k; document.dispatchEvent(e); }
 /* the video plane is behind the page on the TV; here a plain backdrop stands in for the picture */
 var shotBack = document.createElement('div');
-shotBack.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;z-index:-1;background:radial-gradient(ellipse at 68%% 42%%, #5f7fa6 0%%, #2c4466 38%%, #101c30 78%%, #070c16 100%%)';
+shotBack.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;z-index:-1;background:' +
+  (%s ? 'url(backdrop.png) center / cover no-repeat' : 'radial-gradient(ellipse at 68%% 42%%, #5f7fa6 0%%, #2c4466 38%%, #101c30 78%%, #070c16 100%%)');
 document.addEventListener('DOMContentLoaded', function () { document.body.appendChild(shotBack); });
 if (document.body) document.body.appendChild(shotBack);
 setTimeout(function () {
@@ -79,11 +87,14 @@ setTimeout(function () {
   if (SHOT === 'list') { shotKey(13); setTimeout(function () { shotKey(40); }, 1500); }
   else if (SHOT === 'guide') { shotKey(13); setTimeout(function () { shotKey(39); }, 1500); setTimeout(function () { shotKey(40); }, 2600); }
   else if (SHOT.indexOf('banner') === 0) { setTimeout(function () { shotKey(406); }, 1200); }
-  else if (SHOT === 'settings') { shotKey(39); setTimeout(function () { shotKey(40); }, 600); }
+  else if (SHOT.indexOf('settings') === 0) { shotKey(39); setTimeout(function () { shotKey(40); }, 600); }
   else if (SHOT === 'help') { shotKey(403); }
 }, 1200);
 """
-stub = STUB % (json.dumps(lineup), json.dumps(guide))
+backdrop = os.environ.get("SHOT_BACKDROP")
+if backdrop:
+    shutil.copyfile(backdrop, os.path.join(work, "backdrop.png"))
+stub = STUB % (json.dumps(lineup), json.dumps(guide), "true" if backdrop else "false")
 marker = "startRelay(function () {\n  waitForRelay(25,"
 if marker not in html.replace("\r\n", "\n"):
     raise SystemExit("the page's start-up lines were not found: has the page changed?")

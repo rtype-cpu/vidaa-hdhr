@@ -18,8 +18,9 @@ apart and decodes the sound) and the graphics helper about a quarter of one core
 decoded by the TV's hardware decoder and drawn by its graphics chip, which is why the processor has so
 little to do.
 
-For comparison, the picture mode that sends pictures through the hardware encoder to the TV's own media
-player ("1080p, graphics chip + hardware encoder" in settings) runs the whole TV at about 56%.
+For comparison, an earlier way of showing SD, which sent pictures through the TV's hardware encoder to
+its own media player, ran the whole TV at about 56%. The relay still has it (`?size=1080&gpu=1`); the
+settings no longer offer it.
 
 The main processor sits at 62 to 66 °C while a channel plays (63 °C on the Home screen); the TV's own
 "hot" mark is 80 °C. Read `thermal_zone0` for this. `thermal_zone1` reads about 35 °C higher in every

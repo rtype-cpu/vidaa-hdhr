@@ -65,6 +65,8 @@
   .srow .k { flex:none; width:auto; min-width:640px; margin-right:28px; }
   .srow .val { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .row .val { color:#ffd24a; }
+  .row .val.off { color:#8a919c; }      /* a setting that does not apply in the chosen picture mode */
+  .row.sel .val.off { color:#c9d3e2; }
   .row .on { color:#b8c0cc; font-size:26px; }
   #radio { position:absolute; left:0; top:330px; width:1920px; text-align:center; color:#fff; z-index:8; display:none; }
   #radio .big { font-size:90px; }
@@ -85,9 +87,9 @@
 <div><b>Left</b>back to the channel you were on before</div>
 <div><b>OK</b>channel list (there: Yellow marks a favourite, Green shows All, Favourites, HD, SD or Radio, Right what is on later)</div>
 <div><b>Right</b>settings (subtitles and the sound track are chosen there)</div>
-<div><b>Green</b>SD picture effect: off, standard, or animation</div>
-<div><b>Yellow</b>picture shape: full screen or 4:3 with bars</div>
-<div><b>Blue</b>the signal (good, interference or bad), and what is on now and next</div>
+<div><b>Green</b>SD picture effect (Direct mode)</div>
+<div><b>Yellow</b>picture shape (Direct mode)</div>
+<div><b>Blue</b>the signal, and what is on now and next</div>
 <div><b>Red</b>this help</div>
 <div><b>Back</b>leave Live TV</div>
 <div class="foot">Volume and mute are the TV's own. Press any button to close this.</div></div>
@@ -418,21 +420,25 @@ function leave() {
  * Blue = everything back to the TV's normal. The relay puts everything back when Live TV is left. */
 /* How channels reach the screen. The first is the default: HD and SD are decoded by the TV's hardware
    decoder and put straight on the video plane by the graphics helper, which plays the sound itself
-   (lowest load, and the best picture). The second re-encodes SD for the TV's own player and
-   leaves HD to that player; the third hands everything to the TV's player untouched. The rest are picture
-   tests. Another can be chosen with the first picture switch (enter 9999) and is remembered. */
+   (lowest load, and the best picture). The second hands everything to the TV's own player, which does
+   all the picture processing itself; the relay has it treat an interlaced channel as a broadcast. The
+   choice is remembered (by its place in this list: when the list changes,
+   the storage key changes too, and an older choice is carried over below). */
 var SDMODES = [
-  { label: 'Direct, HD and SD decoded in hardware', q: '?size=1080&direct=1', direct: true, hd: true, hw: true },
-  { label: '1080p, graphics chip + hardware encoder', q: '?size=1080&gpu=1' },
-  { label: 'Off: TV deinterlaces', q: null }
-  /*DEBUG-BEGIN*/
-  ,
-  { label: 'SD enhanced, EXAGGERATED (test)', q: '?size=1080&direct=1&enh=1&nr=1&range=3&sharp=2.5&deint=1', direct: true, hd: true, hw: true },
-  { label: 'SD: every missing line rebuilt, nothing else (test)', q: '?size=1080&direct=1&enh=1&nr=0&sharp=0&deint=2&matrix=0', direct: true, hd: true, hw: true }
-  /*DEBUG-END*/
+  { label: 'Direct, decoded in hardware', q: '?size=1080&direct=1', direct: true, hd: true, hw: true },
+  { label: "TV's own player and picture processing", q: null }
 ];
 var sdMode = 0;
-try { sdMode = parseInt(localStorage.getItem('hdhr-sd-mode-v4') || '0', 10) || 0; } catch (e) {}
+try {
+  var savedMode = localStorage.getItem('hdhr-sd-mode-v5');
+  if (savedMode === null) {
+    /* the list before: direct, the hardware-encoder mode, the TV's own player, two picture tests; all but
+       the first and third are gone */
+    var oldMode = parseInt(localStorage.getItem('hdhr-sd-mode-v4') || '0', 10) || 0;
+    savedMode = String(oldMode === 2 ? 1 : 0);
+  }
+  sdMode = parseInt(savedMode, 10) || 0;
+} catch (e) {}
 if (!SDMODES[sdMode]) sdMode = 0;
 /*DEBUG-BEGIN*/
 var SW = [
@@ -472,13 +478,20 @@ var A4K_Q = '&a4k=1';
 var SD_EFFECTS = ['Off', 'Standard', 'Animation (Anime4K)'];
 var sdEnhance = 0;
 try { sdEnhance = Math.max(0, Math.min(2, parseInt(localStorage.getItem('hdhr-sd-enhance'), 10) || 0)); } catch (e) {}
+/* In the TV's-own-player mode the TV does all the picture processing itself: the effect and the picture
+   shape belong to the direct mode, so there the buttons and the settings rows say so and change nothing. */
+var NOT_WITH_PLAYER = "Not used: the TV's own player processes the picture";
 function toggleEnhance() {
+  if (!SDMODES[sdMode].direct) {
+    showBanner('', 'SD picture effect', NOT_WITH_PLAYER + '. It works in the Direct picture mode.', 5000);
+    return;
+  }
   sdEnhance = (sdEnhance + 1) % 3;
   try { localStorage.setItem('hdhr-sd-enhance', String(sdEnhance)); } catch (e) {}
   var c = cur >= 0 ? channels[cur] : null;
   var applies = c && !c.HD && SDMODES[sdMode].direct;
   showBanner('', 'SD picture effect: ' + SD_EFFECTS[sdEnhance].toUpperCase(),
-             !SDMODES[sdMode].direct ? 'Only works in the direct modes' : c && c.HD ? 'This is an HD channel: it applies to SD channels' :
+             c && c.HD ? 'This is an HD channel: it applies to SD channels' :
              sdEnhance === 2 ? 'For cartoons and animation on SD channels' : sdEnhance === 1 ? 'Clean-up and sharpening for SD channels' : 'SD channels as broadcast', 5000);
   if (applies) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 600); }
 }
@@ -502,7 +515,7 @@ function changeSwitch() {
   s.at = (s.at + 1) % s.values.length;
   if (s.local) {                                      /* SD conversion: remembered, and the channel is retuned */
     sdMode = s.at;
-    try { localStorage.setItem('hdhr-sd-mode-v4', String(sdMode)); } catch (e) {}
+    try { localStorage.setItem('hdhr-sd-mode-v5', String(sdMode)); } catch (e) {}
     var hdChanges = hdBefore || !!SDMODES[sdMode].hd;   /* the HD-too mode coming or going changes HD channels as well */
     showSwitch(cur >= 0 && channels[cur].HD && !hdChanges ? '(this is an HD channel: no change here)' : '');
     if (cur >= 0 && (!channels[cur].HD || hdChanges)) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 900); }
@@ -652,7 +665,8 @@ function toggleShape() {
   var c = cur >= 0 ? channels[cur] : null;
   if (!c) return;
   if (c.radio || c.HD || !SDMODES[sdMode].direct) {
-    showBanner('', 'Picture shape', c.radio ? 'Not for radio' : c.HD ? 'Only for SD channels: HD is always full screen' : 'Only works in the direct modes', 5000);
+    showBanner('', 'Picture shape', c.radio ? 'Not for radio' : c.HD ? 'Only for SD channels: HD is always full screen' :
+               NOT_WITH_PLAYER + '. It works in the Direct picture mode.', 5000);
     return;
   }
   /* the button always flips what is on screen now, and from then on the choice is the viewer's */
@@ -966,7 +980,9 @@ function setRows() {
   var c = cur >= 0 ? channels[cur] : null;
   return [
     { k: 'Picture mode', v: SDMODES[sdMode].label, change: function (d) { pickMode((sdMode + d + SDMODES.length) % SDMODES.length); } },
-    { k: 'SD picture effect', v: SD_EFFECTS[sdEnhance], change: function () { toggleEnhance(); } },
+    { k: 'SD picture effect', v: SDMODES[sdMode].direct ? SD_EFFECTS[sdEnhance] : "Not used with the TV's own player", off: !SDMODES[sdMode].direct,
+      change: function () { if (SDMODES[sdMode].direct) toggleEnhance(); } },
+    !SDMODES[sdMode].direct ? { k: 'Picture shape, this channel', v: "Set by the TV's own player", off: true, change: function () {} } :
     { k: 'Picture shape, this channel', v: !c || c.radio || c.HD ? 'Full screen' : (shapeOf(c) === '43' ? '4:3 with bars' : 'Full screen') +
         (shapes[c.GuideNumber] ? ' (your choice)' : autoShapes[c.GuideNumber] ? ' (as the programme says)' : ''), change: function () { toggleShape(); } },
     { k: 'Channel up / down goes through', v: favStep ? 'Favourites only' : 'All channels', change: function () { favStep = !favStep; save('hdhr-fav-step', favStep); } },
@@ -982,7 +998,7 @@ var setBox = '';
 function setDraw() {
   var rows = setRows(), h = '<div class="ptitle">Settings</div>', i;
   for (i = 0; i < rows.length; i++)
-    h += '<div class="row srow' + (i === setSel ? ' sel' : '') + '"><span class="k">' + esc(rows[i].k) + '</span><span class="val">' + esc(rows[i].v) + '</span></div>';
+    h += '<div class="row srow' + (i === setSel ? ' sel' : '') + '"><span class="k">' + esc(rows[i].k) + '</span><span class="val' + (rows[i].off ? ' off' : '') + '">' + esc(rows[i].v) + '</span></div>';
   h += '<div class="phint">Up / Down: choose &nbsp; OK or Right: change &nbsp; Left or Back: close</div>';
   el('settings').innerHTML = h;
 }
@@ -1081,7 +1097,7 @@ function setKey(k, K) {
 function pickMode(m) {
   sdMode = m;
   if (typeof SW !== 'undefined') SW[0].at = m;
-  try { localStorage.setItem('hdhr-sd-mode-v4', String(sdMode)); } catch (e) {}
+  try { localStorage.setItem('hdhr-sd-mode-v5', String(sdMode)); } catch (e) {}
   if (cur >= 0) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 700); }
 }
 /* a direct picture whose stream has gone quiet (nothing arriving for ten seconds) is started again */

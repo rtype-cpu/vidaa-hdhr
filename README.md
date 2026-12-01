@@ -20,9 +20,10 @@ shows nothing on it, so there is no way to choose a channel, let alone watch one
 This project started with a TV on a wall with no aerial socket nearby and an HDHomeRun already on the
 home network. The only way to watch free-to-air TV on it was to build the missing app.
 
-The pictures do not go through the TV's own media player. They are decoded by the TV's hardware
-decoder, deinterlaced and scaled on its graphics chip, and put straight onto its video plane, with the
-sound played and kept in step by the project's own program.
+By default the pictures do not go through the TV's own media player. They are decoded by the TV's
+hardware decoder, deinterlaced and scaled on its graphics chip, and put straight onto its video plane,
+with the sound played and kept in step by the project's own program. Where that is not possible, the
+TV's own player can be used instead, with the TV treating each channel as a broadcast.
 
 ## What it looks like
 
@@ -33,8 +34,8 @@ sound played and kept in step by the project's own program.
 | ![The settings panel](docs/images/settings.jpg) | ![The help screen with the button list](docs/images/help.jpg) |
 | The settings panel | The help screen |
 
-These are the app's own panels, drawn on a PC by `tools/make_screenshots.py` from a real channel list
-and guide. On the TV the live picture is behind them; here a plain backdrop stands in for it.
+<sub>The whale is a stand-in for the broadcast, not a real programme. Photo: NOAA, public domain, via
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:HIHWNMS_Breaching_humpback_Whale_(48783306271).jpg).</sub>
 
 ## Tested on
 
@@ -55,10 +56,10 @@ on another model. Reports of what it says, on any TV, are welcome.
 
 ## Highlights
 
-- **Not the TV's media player.** Handed the HDHomeRun's stream directly, the TV's built-in player
-  freezes; with the stream trimmed to suit it, it plays but softens standard-definition channels. Here
-  every channel is decoded by the TV's hardware decoder and shown directly on the video plane, so the
-  TV's own volume bar and menus still appear over it as usual.
+- **Two ways to show the picture.** By default every channel is decoded by the TV's hardware decoder
+  and shown directly on the video plane, so the TV's own volume bar and menus still appear over it as
+  usual. On a TV where that does not work, the TV's own player can be used instead, told to treat each
+  channel as a broadcast and not as a video file.
 - **Light.** The whole TV runs at about 21% of its processor on a standard-definition channel and 23 to
   28% on a high-definition one, where the Home screen alone is 14%.
   [The figures](docs/performance.md).
@@ -136,8 +137,8 @@ starts nothing.
 | Left | Back to the channel you were on before |
 | OK | Channel list (there: Yellow marks a favourite, Green shows All, Favourites, HD, SD or Radio, Right what is on later) |
 | Right | Settings (subtitles and the sound track are chosen there) |
-| Green | Standard-definition picture effect: off, standard, or animation (Anime4K) |
-| Yellow | Picture shape: full screen, or 4:3 with bars |
+| Green | Standard-definition picture effect: off, standard, or animation (Anime4K). Direct picture mode only |
+| Yellow | Picture shape: full screen, or 4:3 with bars. Direct picture mode only |
 | Blue | The signal in a word (Good, Interference detected or Bad), with what is on now and next |
 | Red | Help: this list, on the TV |
 | Back | Leave Live TV |
@@ -149,16 +150,29 @@ In the channel list a green dot marks the channel being watched, and each row sh
 now. The Animation effect is meant for cartoons and computer animation: it takes each frame whole, so
 ordinary interlaced video is better left on Standard.
 
+**Two picture modes**, chosen in the settings panel:
+
+| | Direct, decoded in hardware (the default) | TV's own player and picture processing |
+|---|---|---|
+| Who shows the picture | Live TV itself: the TV's hardware decoder decodes it, the graphics chip deinterlaces and scales it, and it goes straight onto the video plane; Live TV plays the sound and keeps the two in step | The TV's own media player, which decodes, deinterlaces, scales, reduces noise and sharpens as it does for its own tuner's channels |
+| Picture | The best of the two; the one this page describes | The TV's own processing. Live TV has the TV treat an interlaced channel as a broadcast, not as a video file: as a file it would look for film and comb ordinary video |
+| SD picture effect and picture shape | Yes | No: the settings panel shows them greyed, and Green and Yellow say so |
+| Choice of sound track | Yes | No: the channel's main sound track |
+| What it needs of the TV | Everything in "What it needs" below | The TV's media player, and the maker's picture-processing control for the broadcast treatment |
+
+The second is the one to try on a TV where the first does not work: it uses much less of what is
+particular to this TV.
+
 **The settings panel** (Right; Left or Back closes it) has these rows:
 
 | Row | What it sets |
 |---|---|
-| Picture mode | How pictures reach the screen. The first, "Direct, HD and SD decoded in hardware", is the one this page describes and the one to use. Two others are kept as fallbacks, and both go through the TV's own media player: "1080p, graphics chip + hardware encoder" and "Off: TV deinterlaces" |
-| SD picture effect | Off, Standard or Animation (the Green button) |
-| Picture shape, this channel | Full screen or 4:3 with bars (the Yellow button); remembered for each channel |
+| Picture mode | Direct, decoded in hardware; or the TV's own player and picture processing (above) |
+| SD picture effect | Off, Standard or Animation (the Green button). Direct picture mode only |
+| Picture shape, this channel | Full screen or 4:3 with bars (the Yellow button); remembered for each channel. Direct picture mode only |
 | Channel up / down goes through | All channels, or favourites only |
 | Subtitles | On or off (entering 460 on the number buttons does the same) |
-| Sound track, this channel | Which of the channel's sound tracks is played, where it has more than one (audio description, for example); remembered for each channel |
+| Sound track, this channel | Which of the channel's sound tracks is played, where it has more than one (audio description, for example); remembered for each channel. Direct picture mode only |
 | Programme guide from | Silicondust's service and then the broadcast, or the broadcast only ("What it asks of the internet" below) |
 | HDHomeRun | Which HDHomeRun to use, where there is more than one |
 | Help | The button list |
@@ -177,6 +191,7 @@ these parts of its firmware, all of which the installer's check looks for:
 | MediaTek's hardware video decoder at `/dev/video1`, with its memory pools under `/dev/dma_heap` | Decoding H.264 and MPEG-2 without the processor |
 | The maker's display interface, `libmi.so` (`MI_DISP_*`) | Putting pictures on the video plane |
 | A Mali graphics chip driver (`libmali.so`), DirectFB 1.4, ALSA | Deinterlacing, scaling and the picture effects; joining the TV's graphics system; sound |
+| The maker's picture-processing control, `/proc/utopia_mdb/pq` | In the TV's-own-player mode, having the TV treat a channel as a broadcast. Without it that mode still plays, with the TV's handling for video files |
 | The Home screen's tile list at `/APPS/websdk/Appinfo.json` | The tile |
 
 **A way to start a program that is not a web page.** A VIDAA Home tile is only a web page; it cannot
