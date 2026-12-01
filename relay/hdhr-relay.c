@@ -19,6 +19,8 @@
  *   GET /discover.json             the HDHomeRun's description of itself (the page reads its guide key from it)
  *   GET /schedule/<number>         the broadcast's own schedule for a channel, the coming hours
  *   GET /tracks                    the playing channel's sound tracks: language and kind of each
+ *   GET /mp/play?ch=<n>[&cat=..]   play a channel through the TV's own media player (its media app's set-up); /mp/stop, /mp/state
+ *   GET /details                   what is known about the picture: the stream's video, the TV category chosen and why, the helper's latest lines
  *   GET /reception                 the playing channel's reception faults (lost or damaged packets) in the last minute
  *   GET /shape                     the playing programme's stated shape (4:3 or 16:9), size and rate
  *   GET /devices.json              every HDHomeRun found on the home network, and which is in use
@@ -38,6 +40,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -167,37 +170,45 @@ static void film_detection(int on)
  * The number is looked up by name in the TV's own table (/vendormodel/pq/Main_Text.bin), never
  * assumed: on a TV whose table has no such name nothing is forced.
  */
-static int broadcast_category(void)
+/* the TV's table of category names, read once; the number of a name, or -1 */
+static int category_index(const char *name)
 {
-    static int found = -2;
     static unsigned char text[1 << 20];
-    FILE *f;
-    size_t n, i;
-    unsigned count, k;
-    if (found != -2)
-        return found;
-    found = -1;
-    if (!(f = fopen("/vendormodel/pq/Main_Text.bin", "rb")))
-        return found;
-    n = fread(text, 1, sizeof(text), f);
-    fclose(f);
-    for (i = 0; i + 32 < n; i++)
-        if (!memcmp(text + i, "INPUTSRCTYPE", 12))
-            break;
-    if (i + 32 >= n)
-        return found;
-    i += 16;
-    count = text[i] | (text[i + 1] << 8);
-    for (k = 0; k < count && i + 2 + (k + 1) * 6 <= n; k++) {
-        const unsigned char *e = text + i + 2 + k * 6;
+    static size_t n, base;
+    static unsigned count;
+    static int loaded;
+    size_t i, want = strlen(name);
+    unsigned k;
+    if (!loaded) {
+        FILE *f = fopen("/vendormodel/pq/Main_Text.bin", "rb");
+        loaded = 1;
+        if (!f)
+            return -1;
+        n = fread(text, 1, sizeof(text), f);
+        fclose(f);
+        for (i = 0; i + 32 < n; i++)
+            if (!memcmp(text + i, "INPUTSRCTYPE", 12))
+                break;
+        if (i + 32 >= n)
+            return -1;
+        base = i + 16;
+        count = text[base] | (text[base + 1] << 8);
+    }
+    if (!count)
+        return -1;
+    for (k = 0; k < count && base + 2 + (k + 1) * 6 <= n; k++) {
+        const unsigned char *e = text + base + 2 + k * 6;
         unsigned len = e[0] | (e[1] << 8);
         size_t off = e[2] | (e[3] << 8) | (e[4] << 16) | ((size_t)e[5] << 24);
-        if (off + 13 <= n && len >= 12 && !memcmp(text + off, "DTV_FHD_I_DS", 12) && (len == 12 || text[off + 12] == 0)) {
-            found = (int)k;
-            break;
-        }
+        if (off + want < n && len >= want && !memcmp(text + off, name, want) && (len == want || text[off + want] == 0))
+            return (int)k;
     }
-    return found;
+    return -1;
+}
+
+static int broadcast_category(void)
+{
+    return category_index("DTV_FHD_I_DS");
 }
 
 /* on = 1: the TV's player is to treat what it shows as a broadcast; 0: the TV chooses again */
@@ -216,9 +227,143 @@ static void broadcast_processing(int on)
 
 static void info_release(void);
 
+/* ---- the TV's own media player, for the picture mode "TV's media player" ----
+ *
+ * The TV's media service sets a picture up one way for its media app ("LocalMedia": a full-HD picture
+ * box and the media app's picture processing) and another for web pages (a 4K box), and the first looks
+ * better. A page cannot ask for the first; a program of ours can, through the model add-on of the TV's
+ * phoenix service. media-helper.js (run with phoenix's own Node.js program) drives that player; the relay
+ * starts it when the page first asks for the mode, tells it which channel to play (a /ch/ address of the
+ * relay's, so everything the relay does to a channel still applies), and ends it when the relay ends.
+ *   GET /mp/play?ch=<n>[&cat=<name>][&audio=<n>]   play a channel through the TV's media player
+ *   GET /mp/stop                                   stop it
+ *   GET /mp/state                                  what the helper is doing (MEDIA_STATUS)
+ * The page asks for the state every few seconds; when it has asked nothing for MEDIA_QUIET seconds (it
+ * was closed without saying so), the player is stopped. */
+#define MEDIA_STATUS "/dev/shm/hdhr-media.json"
+#define MEDIA_HELPER_JS "/APPS/hdhr/media-helper.js"
+#define PHOENIX_BIN "/APPS/pkgs/tv.vidaa.app.phoenix/current/bin/phoenix"
+#define MEDIA_QUIET 25
+static pid_t media_pid;
+static int media_in = -1, media_playing;
+static double media_seen;
+
+/* phoenix's library path, taken from the running phoenix (its add-on needs the TV's libraries) */
+static void media_library_path(char *out, size_t room)
+{
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    snprintf(out, room, "LD_LIBRARY_PATH=/usr/local/lib:/lib:/basic:/basic/lib:/basic/lib/directfb:/vendor/lib:/vendor/lib/appipc:"
+             "/vendor/lib/aipq:/vendor/lib/utopia:/vendor/lib/utopia/mi_ipc_client:/vendor/lib/playready:/vendor/lib/WVCENC:"
+             "/vendor/lib/marlin:/opt/mmlib:/opt/hisenseUI/lib");
+    while (d && (e = readdir(d))) {
+        char path[64], comm[32] = "", env[16384];
+        int fd, n, i;
+        if (e->d_name[0] < '0' || e->d_name[0] > '9')
+            continue;
+        snprintf(path, sizeof(path), "/proc/%s/comm", e->d_name);
+        if ((fd = open(path, O_RDONLY)) < 0)
+            continue;
+        n = read(fd, comm, sizeof(comm) - 1);
+        close(fd);
+        if (n <= 0 || strncmp(comm, "phoenix", 7))
+            continue;
+        snprintf(path, sizeof(path), "/proc/%s/environ", e->d_name);
+        if ((fd = open(path, O_RDONLY)) < 0)
+            continue;
+        n = read(fd, env, sizeof(env) - 1);
+        close(fd);
+        for (i = 0; n > 0 && i < n; i += strlen(env + i) + 1) {
+            env[n] = 0;
+            if (!strncmp(env + i, "LD_LIBRARY_PATH=", 16)) {
+                snprintf(out, room, "%s", env + i);
+                break;
+            }
+        }
+        break;
+    }
+    if (d)
+        closedir(d);
+}
+
+static void media_send(const char *line)
+{
+    if (media_in >= 0 && write(media_in, line, strlen(line)) < 0) {
+        close(media_in);
+        media_in = -1;
+    }
+}
+
+static int media_start(void)
+{
+    int p[2];
+    static char ld[16400];
+    if (media_pid > 0 && media_in >= 0)
+        return 0;
+    if (access(PHOENIX_BIN, X_OK) || access(MEDIA_HELPER_JS, R_OK) || pipe(p))
+        return -1;
+    media_library_path(ld, sizeof(ld));
+    unlink(MEDIA_STATUS);
+    media_pid = fork();
+    if (media_pid == 0) {
+        char *envp[] = { ld, "HOME=/tmp", "PATH=/usr/bin:/bin:/usr/local/bin", NULL };
+        int o = open("/tmp/hdhr-media.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        dup2(p[0], 0);
+        if (o >= 0) {
+            dup2(o, 1);
+            dup2(o, 2);
+        }
+        close(p[0]);
+        close(p[1]);
+        {                                   /* nothing else of the relay's: not its listening socket (a new relay
+                                             * could not start while the helper lives) nor a caller's connection */
+            int fd;
+            for (fd = 3; fd < 1024; fd++)
+                close(fd);
+        }
+        if (chdir("/tmp")) { /* the helper does not care where it runs */ }
+        execle(PHOENIX_BIN, "phoenix", MEDIA_HELPER_JS, (char *)NULL, envp);
+        _exit(127);
+    }
+    close(p[0]);
+    if (media_pid < 0) {
+        close(p[1]);
+        media_pid = 0;
+        return -1;
+    }
+    media_in = p[1];
+    return 0;
+}
+
+/* the helper is told to stop and ends when its input closes; if it does not, it is ended outright */
+static void media_end(void)
+{
+    int waited;
+    if (media_pid <= 0)
+        return;
+    media_send("stop\n");
+    if (media_in >= 0)
+        close(media_in);
+    media_in = -1;
+    for (waited = 0; waited < 40 && waitpid(media_pid, NULL, WNOHANG) == 0; waited++)
+        usleep(50000);
+    if (waited == 40) {
+        kill(media_pid, SIGTERM);
+        usleep(800000);
+        kill(media_pid, SIGKILL);
+        waitpid(media_pid, NULL, 0);
+    }
+    media_pid = 0;
+    media_playing = 0;
+}
+
 static void leave(int sig)
 {
     (void)sig;
+    media_send("stop\n");   /* the TV's media player, if it plays for us: stopped and removed (the helper
+                             * ends with the rest just below, and stops its player on the way out too) */
+    if (media_pid > 0)
+        usleep(800000);
     info_release();         /* no tuner of the HDHomeRun's is left locked by us */
     restore_chip();
     kill(0, SIGTERM);       /* the viewer's process too, so its tuner is let go */
@@ -754,16 +899,102 @@ static int trim_packet(struct trim *t, const unsigned char *p, unsigned char *ou
 
 /* ---- serving ---- */
 
-/* the passed-on channel's video says it may hold interlaced pictures: once, the TV's player is told to
- * process it as a broadcast */
+/* ---- which category, and what was decided ----
+ *
+ * Two ways, chosen by the page ("cat=match" on the channel's address for the second):
+ *   - an interlaced channel is given the broadcast full-HD category, whatever its size and codec;
+ *     a progressive one is left to the TV;
+ *   - matched: the category the TV's own tuner would use for this kind of picture, named from what
+ *     the video itself says (codec, lines, interlaced or not, frame rate): DTV_576i_MPEG2,
+ *     DTV_1080i_50hz_H264, DTV_720p_50hz_H264 ... Where the TV has no such category, or the video is
+ *     of a kind the table has no broadcast category for (HEVC, for one), the first way is used.
+ *   - by hand ("cat=<name>", or "cat=none" for the TV's own choice): the page's Green button steps
+ *     through categories for comparing them; a name the TV does not have falls back to the first way.
+ * The TV reads the category only when the picture is set up, at the start of a channel: forcing one
+ * while a channel plays changes nothing until it starts again, so the page restarts the channel.
+ * What was decided is written down for the page's details panel (CATEGORY_FILE, "/details").
+ */
+#define CATEGORY_FILE "/dev/shm/hdhr-category.json"
+static int match_categories;
+/* a category chosen by hand on the page (the Green button in the matched mode): its name, or "none" for
+ * the TV's own choice; empty when not chosen by hand */
+static char hand_category[48];
+
+static void matched_name(const struct shape_info *v, char *out, size_t room)
+{
+    const char *codec = v->codec == 2 ? "MPEG2" : v->codec == 264 ? "H264" : NULL;
+    double fps = v->rate_den ? (double)v->rate_num / v->rate_den : 0;
+    int il = v->interlaced == 1;
+    /* the rate as the table names it: fields a second for interlaced pictures, frames for whole ones */
+    const char *hz = il ? (fps > 0 && fps > 27.5 ? "60hz" : "50hz")
+                        : fps <= 0 ? "50hz" : fps < 24.5 ? "24hz" : fps < 27.5 ? "50hz" : fps < 40 ? "60hz" : fps < 55 ? "50hz" : "60hz";
+    out[0] = 0;
+    if (!codec || v->height <= 0)
+        return;
+    if (v->height <= 480)
+        snprintf(out, room, "DTV_480%s_%s%s", il ? "i" : "p", il && v->width == 352 ? "352x480_" : "", codec);
+    else if (v->height <= 576)
+        snprintf(out, room, "DTV_576%s_%s", il ? "i" : "p", codec);
+    else if (v->height <= 720)
+        snprintf(out, room, "DTV_720p_%s_%s", hz, codec);
+    else if (v->height <= 1088)
+        snprintf(out, room, "DTV_1080%s_%s_%s", il ? "i" : "p", hz, codec);
+    else
+        snprintf(out, room, fps >= 48 ? "DTV_4K2K_60Hz_%s" : "DTV_4K2K_%s", codec);
+}
+
+/* the passed-on channel's video has said what it is: once, the TV's player is told how to process it */
 static void channel_kind(void *user, const struct shape_info *info)
 {
-    int *done = user;
-    if (info->interlaced == 1 && !*done) {
-        broadcast_processing(1);
-        *done = 1;
+    int *done = user, idx = -1;
+    char wanted[48] = "", why[160] = "", stream[96];
+    FILE *f;
+    if (*done || info->interlaced == -1 || info->width <= 0)
+        return;
+    *done = 1;
+    snprintf(stream, sizeof(stream), "%s %dx%d %s, %.2f a second", info->codec == 2 ? "MPEG-2" : info->codec == 264 ? "H.264" : "other",
+             info->width, info->height, info->interlaced == 1 ? "interlaced" : "progressive",
+             info->rate_den ? (double)info->rate_num / info->rate_den : 0.0);
+    if (hand_category[0]) {
+        int none = !strcmp(hand_category, "none");
+        snprintf(wanted, sizeof(wanted), "%s", none ? "" : hand_category);
+        idx = none ? -1 : category_index(hand_category);
+        snprintf(why, sizeof(why), none ? "chosen by hand: the TV chooses" : idx >= 0 ? "chosen by hand" : "chosen by hand, but this TV has no such category");
+        if (none)
+            info = NULL;                                          /* nothing more is decided */
+    } else if (match_categories) {
+        matched_name(info, wanted, sizeof(wanted));
+        idx = wanted[0] ? category_index(wanted) : -1;
+        snprintf(why, sizeof(why), idx >= 0 ? "matched to the stream" : wanted[0] ? "this TV has no such category" : "no broadcast category for this kind of video");
+    }
+    if (idx < 0 && info && info->interlaced == 1) {
+        idx = broadcast_category();
+        snprintf(why + strlen(why), sizeof(why) - strlen(why), "%sinterlaced: the broadcast full-HD category", why[0] ? "; " : "");
+    }
+    if (idx < 0 && !why[0] && info)
+        snprintf(why, sizeof(why), info->interlaced == 1 ? "this TV has no broadcast category: the TV chooses" : "progressive: the TV chooses");
+    if (idx >= 0 && film_control) {
+        char cmd[40];
+        snprintf(cmd, sizeof(cmd), "FORCE_SRC_IDX=%d", idx);
+        chip_write("pq", cmd);
+        *done = 2;
+    }
+    if ((f = fopen(CATEGORY_FILE ".tmp", "w"))) {
+        fprintf(f, "{\"way\":\"%s\",\"stream\":\"%s\",\"wanted\":\"%s\",\"index\":%d,\"forced\":%s,\"why\":\"%s\"}\n",
+                hand_category[0] ? "chosen by hand" : match_categories ? "matched to each channel" : "broadcast full-HD for interlaced", stream, wanted, idx,
+                *done == 2 ? "true" : "false", why);
+        fclose(f);
+        rename(CATEGORY_FILE ".tmp", CATEGORY_FILE);
     }
 }
+
+/* For the TV's media player (picture mode "TV's media player"): that player is made for files and starts
+ * with almost nothing in hand; on a live channel it then runs dry again and again for about ten seconds
+ * (its sound pausing and resuming), a stutter until it has built up some slack. So for it the first
+ * moments of a channel are held back and handed over at once: it starts with this much in hand (2.5 s:
+ * measured on HD, 1.5 s still stuttered now and then, 2.5 s and 3 s never did). Set from
+ * the channel's address ("pre=<milliseconds>"), 0 for every other caller. */
+static int preroll_ms;
 
 static void serve_channel(int c, const char *number, int want_audio, int head_only)
 {
@@ -799,6 +1030,14 @@ static void serve_channel(int c, const char *number, int want_audio, int head_on
     t.pmt_pid = t.video_pid = -1;
     t.want_audio = want_audio;
     shape_init(&kind, 0, channel_kind, &kind_done);
+    unsigned char *held = NULL;
+    size_t held_n = 0, held_room = 0;
+    double hold_until = 0;
+    if (preroll_ms > 0) {
+        held_room = 8u << 20;                       /* room for a few seconds of an HD channel */
+        held = malloc(held_room);
+        hold_until = now() + preroll_ms / 1000.0;
+    }
     for (;;) {
         int used = 0, n = 0;
         /* find packet starts: 0x47 here and one packet on */
@@ -812,6 +1051,20 @@ static void serve_channel(int c, const char *number, int want_audio, int head_on
             n += trim_packet(&t, in + used, out + n);
             used += 188;
         }
+        if (held) {                                  /* still holding the first moments back */
+            if (n && held_n + n <= held_room) {
+                memcpy(held + held_n, out, n);
+                held_n += n;
+                n = 0;
+            }
+            if (now() >= hold_until || n) {          /* time is up (or no room left): all of it, at once */
+                int bad = held_n && write_all(c, held, held_n) < 0;
+                free(held);
+                held = NULL;
+                if (bad)
+                    break;
+            }
+        }
         if (n && write_all(c, out, n) < 0)
             break;
         memmove(in, in + used, have - used);
@@ -822,6 +1075,7 @@ static void serve_channel(int c, const char *number, int want_audio, int head_on
         have += r;
     }
     (void)i;
+    free(held);
     close(s);
     if (kind_done)
         broadcast_processing(0);
@@ -1802,6 +2056,74 @@ static void pump_stream(int from, int to, const unsigned char *first, int nfirst
     info_release();
 }
 
+static void serve_small(int c, const char *file, const char *otherwise);
+
+/* one small JSON file as it is, or null */
+static void details_file(char *out, size_t room, const char *file)
+{
+    int fd = open(file, O_RDONLY), n = 0;
+    if (fd >= 0) {
+        n = read(fd, out, room - 1);
+        close(fd);
+    }
+    while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r' || out[n - 1] == ' '))
+        n--;
+    if (n <= 0 || out[0] != '{')
+        n = snprintf(out, room, "null");
+    out[n] = 0;
+}
+
+/* GET /details: everything the relay knows about the channel being watched, for the page's details
+ * panel: the video as the stream describes it, the category the TV's player was told to use and why,
+ * reception, the sound tracks, and in the direct mode the graphics helper's latest account of itself
+ * (the last line of each kind from its log). */
+static void serve_details(int c)
+{
+    static const char *const kinds[] = { "started:", "picture rate", "pictures shown", "effect", "refresh:" };
+    static char log[65536], body[16384], shape[400], category[600], rx[600], tracks[600], media[600];
+    char *last[5] = { 0 }, *p, *line;
+    int fd, n = 0, k, len;
+    details_file(shape, sizeof(shape), SHAPE_FILE);
+    details_file(category, sizeof(category), CATEGORY_FILE);
+    details_file(rx, sizeof(rx), RX_FILE);
+    details_file(tracks, sizeof(tracks), TRACKS_FILE);
+    details_file(media, sizeof(media), MEDIA_STATUS);
+    if ((fd = open("/tmp/hdhr-direct.log", O_RDONLY)) >= 0) {
+        off_t size = lseek(fd, 0, SEEK_END);
+        lseek(fd, size > (off_t)sizeof(log) - 1 ? size - (off_t)sizeof(log) + 1 : 0, SEEK_SET);
+        n = read(fd, log, sizeof(log) - 1);
+        close(fd);
+    }
+    if (n < 0)
+        n = 0;
+    log[n] = 0;
+    for (line = log; *line; line = p) {
+        for (p = line; *p && *p != '\n' && *p != '\r'; p++)
+            ;
+        if (*p)
+            *p++ = 0;
+        for (k = 0; k < 5; k++)
+            if (strstr(line, kinds[k]))
+                last[k] = line;
+    }
+    len = snprintf(body, sizeof(body), "{\"shape\":%s,\"category\":%s,\"reception\":%s,\"tracks\":%s,\"media\":%s,\"helper\":[", shape, category, rx, tracks, media);
+    for (k = 0; k < 5; k++) {
+        const char *q;
+        if (!last[k])
+            continue;
+        len += snprintf(body + len, sizeof(body) - len, "%s\"", body[len - 1] == '[' ? "" : ",");
+        for (q = last[k]; *q && len < (int)sizeof(body) - 8; q++) {
+            if (*q == '"' || *q == '\\')
+                body[len++] = '\\';
+            body[len++] = (unsigned char)*q < 32 ? ' ' : *q;
+        }
+        len += snprintf(body + len, sizeof(body) - len, "\"");
+    }
+    snprintf(body + len, sizeof(body) - len, "]}\n");
+    say(c, "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
+    say(c, body);
+}
+
 static void serve_small(int c, const char *file, const char *otherwise)
 {
     char body[3000];
@@ -2298,15 +2620,28 @@ int main(int argc, char **argv)
         pid_t done;
         int c;
         while ((done = waitpid(-1, NULL, WNOHANG)) > 0) {
+            if (done == media_pid) {                /* the media helper ended by itself */
+                media_pid = 0;
+                if (media_in >= 0)
+                    close(media_in);
+                media_in = -1;
+                media_playing = 0;
+                continue;
+            }
             children--;
             if (done == viewer) {
                 viewer = 0;
                 info_release();                     /* in case its pump could not do it itself */
             }
         }
+        if (media_playing && now() - media_seen > MEDIA_QUIET) {   /* the page went without saying so */
+            media_send("stop\n");
+            media_playing = 0;
+        }
         if (children > 0)
             last = now();
         else if (now() - last > idle) {
+            media_end();
             info_release();
             restore_chip();
 #ifdef TVGPU_DEBUG_TOOLS
@@ -2351,8 +2686,11 @@ int main(int argc, char **argv)
                 film_detection(0);
                 film_done = 1;
             }
-            if (is_channel && !head_only)
+            if (is_channel && !head_only) {
                 broadcast_processing(0);                       /* whatever the last channel had set: the new one decides for itself */
+                unlink(CATEGORY_FILE);
+                unlink("/dev/shm/hdhr-shape.json");        /* SHAPE_FILE: no older channel's figures */
+            }
             if (is_channel && !head_only && viewer > 0) {      /* one viewer: the old channel's tuner is let go first */
                 /* ask it to stop; a converter that is stuck (waiting on a pipe, say) does not answer, so
                  * after a second and a half it is stopped outright */
@@ -2367,6 +2705,45 @@ int main(int argc, char **argv)
                 children--;
                 viewer = 0;
                 info_release();
+            }
+            if (!is_channel)
+                media_seen = now();                            /* the page is still there */
+            if (!strncmp(path, "/mp/", 4)) {
+                char line[400], number[16] = "", cat[48] = "", au[8] = "";
+                const char *v;
+                int k = 0;
+                if (!strncmp(path, "/mp/play", 8) && (v = strstr(path, "ch="))) {
+                    for (v += 3; k < 15 && ((*v >= '0' && *v <= '9') || *v == '.'); v++)
+                        number[k++] = *v;
+                    number[k] = 0;
+                    if ((v = strstr(path, "cat=")))
+                        for (v += 4, k = 0; k < 47 && ((*v >= 'A' && *v <= 'Z') || (*v >= 'a' && *v <= 'z') || (*v >= '0' && *v <= '9') || *v == '_'); v++)
+                            cat[k++] = *v, cat[k] = 0;
+                    if ((v = strstr(path, "audio=")))
+                        snprintf(au, sizeof(au), "%d", atoi(v + 6));
+                }
+                if (number[0]) {
+                    if (media_start() < 0)
+                        say(c, "HTTP/1.1 503 No media player\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false}\n");
+                    else {
+                        snprintf(line, sizeof(line), "play http://127.0.0.1:%d/ch/%s?cat=%s&pre=%d%s%s\n", port, number, cat[0] ? cat : "none",
+                                 (v = strstr(path, "pre=")) ? atoi(v + 4) : 2500,
+                                 au[0] && atoi(au) > 0 ? "&audio=" : "", au[0] && atoi(au) > 0 ? au : "");
+                        media_send(line);
+                        media_playing = 1;
+                        media_seen = now();
+                        say(c, "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}\n");
+                    }
+                } else if (!strcmp(path, "/mp/stop")) {
+                    media_send("stop\n");
+                    media_playing = 0;
+                    say(c, "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}\n");
+                } else if (!strcmp(path, "/mp/state"))
+                    serve_small(c, MEDIA_STATUS, media_pid > 0 ? "{\"state\":\"starting\"}" : "{\"state\":\"off\"}");
+                else
+                    say(c, "HTTP/1.1 404 Not found\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
+                close(c);
+                continue;
             }
 #ifdef TVGPU_DEBUG_TOOLS
             /* What the page is showing, for tests that press buttons with nobody at the screen (saved
@@ -2445,6 +2822,8 @@ int main(int argc, char **argv)
                 pid_t pid = fork();
                 if (pid == 0) {
                     close(l);
+                    if (media_in >= 0)
+                        close(media_in);                       /* only the main process feeds the media helper */
                     signal(SIGTERM, SIG_DFL);
                     signal(SIGINT, SIG_DFL);
                     signal(SIGHUP, SIG_DFL);
@@ -2485,8 +2864,21 @@ int main(int argc, char **argv)
                             serve_converted(c, number, audio, sz ? atoi(sz + 5) : 0, wd ? atoi(wd + 6) : 0, scaler,
                                             strstr(path, "direct=1") ? 2 : strstr(path, "gpu=1") != NULL);
                         }
-                        else if (k)
+                        else if (k) {
+                            const char *cv = strstr(path, "cat=");
+                            int ci = 0;
+                            match_categories = cv && !strncmp(cv + 4, "match", 5);
+                            preroll_ms = strstr(path, "pre=") ? atoi(strstr(path, "pre=") + 4) : 0;
+                            if (preroll_ms > 5000)
+                                preroll_ms = 5000;
+                            hand_category[0] = 0;
+                            if (cv && !match_categories) {               /* a name: letters, digits and _ only */
+                                for (cv += 4; ci < (int)sizeof(hand_category) - 1 && ((*cv >= 'A' && *cv <= 'Z') || (*cv >= 'a' && *cv <= 'z') || (*cv >= '0' && *cv <= '9') || *cv == '_'); cv++)
+                                    hand_category[ci++] = *cv;
+                                hand_category[ci] = 0;
+                            }
                             serve_channel(c, number, audio, head_only);
+                        }
                         else
                             say(c, "HTTP/1.1 400 Bad channel\r\nConnection: close\r\n\r\n");
                     } else if (!strcmp(path, "/lineup.json"))
@@ -2505,6 +2897,8 @@ int main(int argc, char **argv)
                         serve_small(c, SUBS_FILE, "{\"seq\":0,\"sub\":{\"pts\":-1,\"lines\":[]}}");
                     else if (!strcmp(path, "/shape"))                   /* the playing programme's stated shape */
                         serve_small(c, SHAPE_FILE, "{}");
+                    else if (!strcmp(path, "/details"))                 /* what is known about the picture, for testing */
+                        serve_details(c);
                     else if (!strcmp(path, "/reception"))               /* reception faults in the last minute */
                         serve_small(c, RX_FILE, "{}");
                     else if (!strcmp(path, "/tracks"))                  /* the playing channel's sound tracks */

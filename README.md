@@ -137,9 +137,9 @@ starts nothing.
 | Left | Back to the channel you were on before |
 | OK | Channel list (there: Yellow marks a favourite, Green shows All, Favourites, HD, SD or Radio, Right what is on later) |
 | Right | Settings (subtitles and the sound track are chosen there) |
-| Green | Standard-definition picture effect: off, standard, or animation (Anime4K). Direct picture mode only |
+| Green | Standard-definition picture effect: off, standard, or animation (Anime4K), in the Direct picture mode. In the TV's media player mode: the next TV picture category, for comparing them (below) |
 | Yellow | Picture shape: full screen, or 4:3 with bars. Direct picture mode only |
-| Blue | The signal in a word (Good, Interference detected or Bad), with what is on now and next |
+| Blue | The signal in a word (Good, Interference detected or Bad), with what is on now and next. Pressed again while that shows: the details, for testing (the video as the stream describes it, the picture mode, the TV picture category chosen and why, reception, and in the direct mode what the graphics helper is doing) |
 | Red | Help: this list, on the TV |
 | Back | Leave Live TV |
 
@@ -163,12 +163,28 @@ ordinary interlaced video is better left on Standard.
 The second is the one to try on a TV where the first does not work: it uses much less of what is
 particular to this TV.
 
+A third mode, **TV's media player**, also lets the TV do the picture processing, but sets the picture
+up as the TV's own media app does rather than as it does for a web page. On this TV that gives a clearly
+better picture than the second mode, SD especially: the TV prepares a full-HD picture box for it (not a
+4K one) and uses the media app's processing. A web page cannot ask for that set-up, so the relay does: a
+small script, `media-helper.js`, run with the TV's own Node.js program, drives the TV's media player
+through the same model calls the media app uses, while Live TV's page stays on top with the banner,
+list, guide and settings. That player is made for files, so the relay holds the first 2.5 seconds of
+each channel back and hands them over at once (without that, HD stuttered for about ten seconds after a
+change); a channel change therefore takes a moment longer. By default the TV chooses its picture
+category; Green steps through the other broadcast categories that fit the channel, for comparing them,
+and the choice is remembered for each channel (the TV reads the category only when a channel starts, so
+each press restarts the channel). Blue pressed twice shows the player's state and the category in use.
+It is newer and less tried than the other two, and needs the TV's Node.js program and model add-on (the
+installer checks for them).
+
 **The settings panel** (Right; Left or Back closes it) has these rows:
 
 | Row | What it sets |
 |---|---|
-| Picture mode | Direct, decoded in hardware; or the TV's own player and picture processing (above) |
+| Picture mode | Direct, decoded in hardware; the TV's own player and picture processing; or the TV's media player (above) |
 | SD picture effect | Off, Standard or Animation (the Green button). Direct picture mode only |
+| TV picture category, this channel | In the TV's media player mode, in place of the row above: the TV's own choice, or a category chosen by hand (the Green button) |
 | Picture shape, this channel | Full screen or 4:3 with bars (the Yellow button); remembered for each channel. Direct picture mode only |
 | Channel up / down goes through | All channels, or favourites only |
 | Subtitles | On or off (entering 460 on the number buttons does the same) |

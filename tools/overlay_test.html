@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Overlay test</title>
+<style>
+  /* see-through: the video layer behind the page shows wherever the page draws nothing */
+  html, body { margin:0; padding:0; width:100%; height:100%; background:transparent; overflow:hidden; font-family:sans-serif; }
+  #box { position:absolute; left:80px; bottom:90px; padding:22px 34px; border-radius:10px; background:rgba(12,14,20,0.82); color:#fff; font-size:40px; }
+  #small { font-size:26px; color:#b8c0cc; margin-top:8px; }
+</style>
+</head>
+<body>
+<div id="box">Overlay test page<div id="small">A test page drawn over the TV's own media player. Back leaves.</div></div>
+<script>
+/* A checking page, not part of a release: the TV's media player is started separately (from the PC);
+   this page only stays in front, see-through, so the picture can be seen behind it. */
+document.addEventListener('keydown', function (e) {
+  var k = e.keyCode, K = window.KeyEvent || {};
+  if (k === 8 || k === 461 || k === 10009 || k === K.VK_BACK) { e.preventDefault(); try { window.close(); } catch (x) {} }
+});
+</script>
+</body>
+</html>

@@ -24,6 +24,13 @@
   #help div { padding-left:330px; text-indent:-330px; }      /* a long row's second line starts under its first, not under the button's name */
   #help b { display:inline-block; min-width:330px; text-indent:0; color:#ffd24a; font-weight:normal; }
   #help .foot { padding-left:0; text-indent:0; font-size:24px; color:#b8c0cc; margin-top:16px; }
+  /* the details panel (Blue twice): what is known about the picture, for testing */
+  #details { position:absolute; left:260px; top:60px; width:1320px; padding:28px 40px; border-radius:12px;
+          background:rgba(12,14,20,0.94); color:#fff; z-index:12; display:none; font-size:26px; line-height:1.45; }
+  #details h1 { font-size:38px; margin:0 0 10px 0; }
+  #details div { padding-left:330px; text-indent:-330px; }
+  #details b { display:inline-block; min-width:330px; text-indent:0; color:#ffd24a; font-weight:normal; }
+  #details .foot { padding-left:0; text-indent:0; font-size:22px; color:#b8c0cc; margin-top:12px; }
   #list, #settings { position:absolute; top:70px; padding:26px 30px; border-radius:12px;
           background:rgba(12,14,20,0.92); color:#fff; z-index:12; display:none; }
   #list { left:60px; width:1120px; }
@@ -87,12 +94,13 @@
 <div><b>Left</b>back to the channel you were on before</div>
 <div><b>OK</b>channel list (there: Yellow marks a favourite, Green shows All, Favourites, HD, SD or Radio, Right what is on later)</div>
 <div><b>Right</b>settings (subtitles and the sound track are chosen there)</div>
-<div><b>Green</b>SD picture effect (Direct mode)</div>
+<div><b>Green</b>SD effect (Direct), or TV category (media player mode)</div>
 <div><b>Yellow</b>picture shape (Direct mode)</div>
-<div><b>Blue</b>the signal, and what is on now and next</div>
+<div><b>Blue</b>the signal, and what is on now and next (twice: details)</div>
 <div><b>Red</b>this help</div>
 <div><b>Back</b>leave Live TV</div>
 <div class="foot">Volume and mute are the TV's own. Press any button to close this.</div></div>
+<div id="details"></div>
 <div id="subs"></div>
 <div id="list"></div>
 <div id="guide"></div>
@@ -282,8 +290,92 @@ function showSignal() {
   }, 3000);
 }
 function toggleHelp(on) { el('help').style.display = on ? 'block' : 'none'; }
-function stopPlayer() {
+/* Blue a second time while the banner shows: everything known about the picture, for testing. The
+   channel as the HDHomeRun lists it, the picture mode, the video as the stream itself describes it, the
+   TV picture category the relay chose for the TV's own player and why, reception, the sound tracks, and
+   in the direct mode the graphics helper's latest account of what it is doing. Any button closes it. */
+var lastBlue = 0;
+function detailsOpen() { return el('details').style.display === 'block'; }
+function closeDetails() { el('details').style.display = 'none'; }
+function showDetails() {
+  var c = cur >= 0 ? channels[cur] : null, m = SDMODES[sdMode], box = el('details');
+  if (!c) return;
+  el('banner').style.display = 'none';
+  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function row(k, v) { return '<div><b>' + esc(k) + '</b>' + esc(v) + '</div>'; }
+  function draw(d) {
+    var h = '<h1>Details: ' + esc(c.GuideNumber + '  ' + (c.GuideName || '')) + '</h1>', sh = d && d.shape, cat = d && d.category, rx = d && d.reception, i;
+    var way = c.radio ? 'Radio: sound only' : m.direct && (!c.HD || m.hd) ? 'Direct: decoded by the TV, drawn by the graphics helper' :
+              m.media ? "The TV's media player, set up as for its media app" : "The TV's own player";
+    h += row('Channel list says', [c.HD ? 'HD' : 'SD', c.VideoCodec, c.AudioCodec].filter(Boolean).join(', '));
+    h += row('Picture mode', m.label);
+    h += row('Picture goes', way);
+    if (sh) {
+      var fps = sh.rate_den ? (sh.rate_num / sh.rate_den).toFixed(2) + ' a second' : 'rate not known';
+      h += row('Stream video', (sh.codec === 2 ? 'MPEG-2' : sh.codec === 264 ? 'H.264' : 'codec ' + sh.codec) + ', ' + sh.width + 'x' + sh.height + ', ' +
+               (sh.interlaced === 1 ? 'interlaced' : sh.interlaced === 0 ? 'progressive' : 'interlacing not known') + ', ' + fps);
+      h += row('Stream shape', (sh.shape || '?') + (typeof sh.afd === 'number' && sh.afd >= 0 ? ', AFD ' + sh.afd : ''));
+    } else h += row('Stream video', cat && cat.stream ? cat.stream : 'not read yet');
+    if (m.direct && (!c.HD || m.hd)) h += row('TV category', "not used: the TV's player is not playing this");
+    else if (cat) {
+      h += row('Category way', cat.way);
+      h += row('Category wanted', cat.wanted || '(none: ' + cat.why + ')');
+      h += row('Category used', cat.forced ? 'number ' + cat.index + (cat.wanted && (cat.why.indexOf('matched') === 0 || cat.why === 'chosen by hand') ? ' (' + cat.wanted + ')' : ' (DTV_FHD_I_DS)') : 'none forced: the TV chooses');
+      h += row('Why', cat.why);
+    } else h += row('TV category', 'not decided yet');
+    if (rx) h += row('Reception', JSON.stringify(rx).replace(/[{}"]/g, '').replace(/,/g, ', ').replace(/:/g, ': '));
+    if (d && d.tracks) h += row('Sound tracks', JSON.stringify(d.tracks).replace(/[{}"\[\]]/g, '').replace(/,/g, ', ').replace(/:/g, ': ').slice(0, 300));
+    if (d && d.helper && d.helper.length && m.direct) for (i = 0; i < d.helper.length; i++) h += row(i ? '' : 'Graphics helper', d.helper[i].slice(0, 220));
+    if (d && d.media && m.media) h += row('Media player', d.media.state + (d.media.pid ? ', player ' + d.media.pid : '') + (d.media.error ? ', ' + d.media.error : ''));
+    if (!d) h += row('Relay', 'no answer');
+    h += '<div class="foot">Press any button to close this.</div>';
+    box.innerHTML = h;
+  }
+  draw(null);
+  box.style.display = 'block';
+  get(RELAY + '/details', function (text) {
+    var d = null;
+    try { d = JSON.parse(text || 'null'); } catch (e) {}
+    if (detailsOpen() && cur >= 0 && channels[cur] === c) draw(d);
+  }, 3000);
+}
+/* The picture mode "TV's media player": the relay has the TV's own media player play the channel, set up
+   as for the TV's media app (a full-HD picture box and its picture processing, which look better than what
+   the TV gives a web page's player). The page draws nothing behind its panels, so that picture shows
+   through, and asks the relay how the player is doing every few seconds (which also tells the relay the
+   page is still open: if it stops asking, the relay stops the player). */
+var mediaOn = false, mediaTimer = null, mediaFor = null, mediaBegan = 0;
+function startMedia(c) {
+  var q = '?ch=' + encodeURIComponent(c.GuideNumber) + '&cat=' + encodeURIComponent(catPickOf(c));
+  document.documentElement.style.background = 'transparent';
+  document.body.style.background = 'transparent';
+  mediaOn = true; mediaFor = c; mediaBegan = Date.now();
+  get(RELAY + '/mp/play' + q, function (text) {
+    if (!text) msg("The TV's media player could not be started.");
+  }, 5000);
+  clearInterval(mediaTimer);
+  mediaTimer = setInterval(function () {
+    get(RELAY + '/mp/state', function (text) {
+      var d = null;
+      try { d = JSON.parse(text || 'null'); } catch (e) {}
+      if (!mediaOn || !d || channels[cur] !== mediaFor) return;
+      if (d.state === 'playing') { if (!played) { played = true; msg(''); } }
+      else if (d.state === 'error') msg('No picture on this channel (' + String(d.error || '').slice(0, 60) + ')');
+      else if (!played && Date.now() - mediaBegan > 15000) msg('Waiting for the picture...');
+    }, 2000);
+  }, 2500);
+}
+function stopMedia(keep) {
+  if (!mediaOn) return;
+  clearInterval(mediaTimer); mediaTimer = null;
+  if (!keep) get(RELAY + '/mp/stop', function () {}, 3000);
+  mediaOn = false;
+  document.documentElement.style.background = '';
+  document.body.style.background = '';
+}
+function stopPlayer(keepMedia) {
   stopDirect();
+  stopMedia(keepMedia);
   if (!obj) return;
   try { obj.onPlayStateChange = null; obj.stop(); } catch (e) {}
   try { obj.parentNode.removeChild(obj); } catch (e) {}
@@ -294,13 +386,18 @@ function play() {
   var c = channels[cur];
   if (playedIdx !== cur) { prevIdx = playedIdx; playedIdx = cur; }
   clearTimeout(retryTimer);
-  stopPlayer();
+  stopPlayer(!c.radio && !!SDMODES[sdMode].media);   /* the media player is given the next channel straight away */
   if (refusedFor !== c.GuideNumber) refusedFor = null;
   msg(refusedFor !== null ? refusedText : '');
   el('radio').style.display = c.radio ? 'block' : 'none';
   el('radioname').textContent = c.radio ? c.GuideNumber + '   ' + (c.GuideName || '') : '';
   if (!c.radio && SDMODES[sdMode].direct && (!c.HD || SDMODES[sdMode].hd)) {
     startDirect(c);
+    try { localStorage.setItem('hdhr-last-channel', c.GuideNumber); } catch (e) {}
+    return;
+  }
+  if (!c.radio && SDMODES[sdMode].media) {
+    startMedia(c);
     try { localStorage.setItem('hdhr-last-channel', c.GuideNumber); } catch (e) {}
     return;
   }
@@ -327,7 +424,8 @@ function play() {
   try {
     /* SD channels are deinterlaced by the relay (the TV's own handling of 576i leaves faces fuzzy);
        HD goes straight through. If the converted stream will not start, the plain one is used. */
-    obj.data = RELAY + (!c.radio && !c.HD && retries < 2 && SDMODES[sdMode].q !== null ? '/sd/' + c.GuideNumber + SDMODES[sdMode].q : '/ch/' + c.GuideNumber);
+    obj.data = RELAY + (!c.radio && !c.HD && retries < 2 && SDMODES[sdMode].q !== null ? '/sd/' + c.GuideNumber + SDMODES[sdMode].q
+                                                                                      : '/ch/' + c.GuideNumber + (SDMODES[sdMode].cat && !c.radio ? '?cat=' + catPickOf(c) : ''));
     obj.play(1);
   } catch (e) { msg('The TV\'s player could not start: ' + e); }
   try { localStorage.setItem('hdhr-last-channel', c.GuideNumber); } catch (e) {}
@@ -374,6 +472,7 @@ function digit(d) {
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode, K = window.KeyEvent || {};
   if (el('help').style.display === 'block') { toggleHelp(false); e.preventDefault(); return; }   /* any button closes the help */
+  if (detailsOpen()) { closeDetails(); e.preventDefault(); return; }                                 /* and the details */
   if (guideOpen) { if (guideKey(k, K)) { e.preventDefault(); return; } }
   if (listOpen) { if (listKey(k, K)) { e.preventDefault(); return; } }
   if (setOpen) { if (setKey(k, K)) { e.preventDefault(); return; } }
@@ -393,7 +492,12 @@ document.addEventListener('keydown', function (e) {
   else if (k === 37 || k === K.VK_LEFT) { if (prevIdx >= 0 && prevIdx !== cur) tune(prevIdx, true); e.preventDefault(); }
   else if (!experiments && (k === K.VK_GREEN || k === 404)) { toggleEnhance(); e.preventDefault(); }
   else if (!experiments && (k === K.VK_RED || k === 403)) { toggleHelp(true); e.preventDefault(); }
-  else if ((!experiments && (k === K.VK_BLUE || k === 406)) || k === 457 || k === K.VK_INFO) { showSignal(); e.preventDefault(); }
+  else if ((!experiments && (k === K.VK_BLUE || k === 406)) || k === 457 || k === K.VK_INFO) {
+    /* a second press while the banner from the first still shows: the details */
+    if (Date.now() - lastBlue < 8000 && el('banner').style.display === 'block') { lastBlue = 0; showDetails(); }
+    else { lastBlue = Date.now(); showSignal(); }
+    e.preventDefault();
+  }
   else if (experiments && (k === K.VK_RED || k === 403)) { stepSwitch(-1); e.preventDefault(); }
   else if (experiments && (k === K.VK_GREEN || k === 404)) { stepSwitch(1); e.preventDefault(); }
   else if (experiments && (k === K.VK_YELLOW || k === 405)) { changeSwitch(); e.preventDefault(); }
@@ -422,18 +526,24 @@ function leave() {
    decoder and put straight on the video plane by the graphics helper, which plays the sound itself
    (lowest load, and the best picture). The second hands everything to the TV's own player, which does
    all the picture processing itself; the relay has it treat an interlaced channel as a broadcast. The
-   choice is remembered (by its place in this list: when the list changes,
-   the storage key changes too, and an older choice is carried over below). */
+   third is the TV's media player, set up as for the TV's own media app (see startMedia). The choice is
+   remembered (by its place in this list: when the list changes, the storage key changes too, and an
+   older choice is carried over below). A mode that matched each channel to the TV broadcast category
+   for its kind of video was tried and dropped: those categories did not look right through the player. */
 var SDMODES = [
   { label: 'Direct, decoded in hardware', q: '?size=1080&direct=1', direct: true, hd: true, hw: true },
-  { label: "TV's own player and picture processing", q: null }
+  { label: "TV's own player and picture processing", q: null },
+  { label: "TV's media player", q: null, cat: 'pick', media: true }
 ];
 var sdMode = 0;
 try {
-  var savedMode = localStorage.getItem('hdhr-sd-mode-v5');
-  if (savedMode === null) {
-    /* the list before: direct, the hardware-encoder mode, the TV's own player, two picture tests; all but
-       the first and third are gone */
+  var savedMode = localStorage.getItem('hdhr-sd-mode-v6');
+  if (savedMode === null && localStorage.getItem('hdhr-sd-mode-v5') !== null) {
+    /* the list before: direct, the TV's own player, the same matched to each channel (gone: it becomes the
+       TV's own player), the TV's media player */
+    savedMode = String([0, 1, 1, 2][parseInt(localStorage.getItem('hdhr-sd-mode-v5'), 10) || 0] || 0);
+  } else if (savedMode === null) {
+    /* the list before that: direct, the hardware-encoder mode, the TV's own player, two picture tests */
     var oldMode = parseInt(localStorage.getItem('hdhr-sd-mode-v4') || '0', 10) || 0;
     savedMode = String(oldMode === 2 ? 1 : 0);
   }
@@ -482,6 +592,7 @@ try { sdEnhance = Math.max(0, Math.min(2, parseInt(localStorage.getItem('hdhr-sd
    shape belong to the direct mode, so there the buttons and the settings rows say so and change nothing. */
 var NOT_WITH_PLAYER = "Not used: the TV's own player processes the picture";
 function toggleEnhance() {
+  if (SDMODES[sdMode].cat) { stepCategory(cur >= 0 ? channels[cur] : null, 1); return; }
   if (!SDMODES[sdMode].direct) {
     showBanner('', 'SD picture effect', NOT_WITH_PLAYER + '. It works in the Direct picture mode.', 5000);
     return;
@@ -515,7 +626,7 @@ function changeSwitch() {
   s.at = (s.at + 1) % s.values.length;
   if (s.local) {                                      /* SD conversion: remembered, and the channel is retuned */
     sdMode = s.at;
-    try { localStorage.setItem('hdhr-sd-mode-v5', String(sdMode)); } catch (e) {}
+    try { localStorage.setItem('hdhr-sd-mode-v6', String(sdMode)); } catch (e) {}
     var hdChanges = hdBefore || !!SDMODES[sdMode].hd;   /* the HD-too mode coming or going changes HD channels as well */
     showSwitch(cur >= 0 && channels[cur].HD && !hdChanges ? '(this is an HD channel: no change here)' : '');
     if (cur >= 0 && (!channels[cur].HD || hdChanges)) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 900); }
@@ -620,6 +731,29 @@ function isBack(k, K) { return k === 8 || k === 27 || k === 461 || k === 10009 |
 var favs = load('hdhr-favs', []);                      /* channel numbers */
 var favStep = load('hdhr-fav-step', false);            /* channel up/down visits favourites only */
 var shapes = load('hdhr-shapes', {});                  /* the viewer's choice: channel number -> '43' or '169' */
+/* The TV picture category by hand, for comparing them (the TV's media player mode only): Green steps through the
+   broadcast categories that fit the channel, and the channel is restarted with the new one, since the
+   TV reads the category only when a channel starts. Remembered for each channel; "match" is the
+   automatic choice, "none" the TV's own. */
+var catPicks = load('hdhr-cat-picks', {});
+function catChoices(c) {
+  var list = c.HD ? ['DTV_1080i_50hz_H264', 'DTV_1080i_50hz_MPEG2', 'DTV_1080p_50hz_H264', 'DTV_720p_50hz_H264']
+                  : ['DTV_576i_MPEG2', 'DTV_576i_H264', 'DTV_576p_MPEG2', 'DTV_576p_H264'];
+  return ['none'].concat(list, ['DTV_FHD_I_DS', 'MM_FHD_I_DS', 'NetWork_FHD_I_DS', 'MM_4K2K_I_PI_Seamless']);
+}
+function catPickOf(c) {
+  var v = c && catPicks[c.GuideNumber];
+  return v && catChoices(c).indexOf(v) >= 0 ? v : 'none';
+}
+function catLabel(v) { return v === 'none' ? "The TV's own choice (automatic)" : v; }
+function stepCategory(c, d) {
+  if (!c || c.radio) return;
+  var list = catChoices(c), i = (list.indexOf(catPickOf(c)) + (d || 1) + list.length) % list.length;
+  if (list[i] === 'none') delete catPicks[c.GuideNumber]; else catPicks[c.GuideNumber] = list[i];
+  save('hdhr-cat-picks', catPicks);
+  if (!setOpen) showBanner(c.GuideNumber, 'Category: ' + catLabel(list[i]), (i + 1) + ' of ' + list.length + '  ·  Green: next  ·  the channel restarts to apply it', 6000);
+  retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 1200);   /* a quick run of presses restarts once */
+}
 var autoShapes = load('hdhr-shapes-auto', {});         /* what the programme itself last said: channel number -> '43' */
 var shapeTimer = null;
 function shapeOf(c) { return shapes[c.GuideNumber] || autoShapes[c.GuideNumber] || '169'; }
@@ -980,6 +1114,8 @@ function setRows() {
   var c = cur >= 0 ? channels[cur] : null;
   return [
     { k: 'Picture mode', v: SDMODES[sdMode].label, change: function (d) { pickMode((sdMode + d + SDMODES.length) % SDMODES.length); } },
+    SDMODES[sdMode].cat ? { k: 'TV picture category, this channel', v: !c || c.radio ? 'None (radio)' : catLabel(catPickOf(c)),
+      change: function (d) { stepCategory(c, d); } } :
     { k: 'SD picture effect', v: SDMODES[sdMode].direct ? SD_EFFECTS[sdEnhance] : "Not used with the TV's own player", off: !SDMODES[sdMode].direct,
       change: function () { if (SDMODES[sdMode].direct) toggleEnhance(); } },
     !SDMODES[sdMode].direct ? { k: 'Picture shape, this channel', v: "Set by the TV's own player", off: true, change: function () {} } :
@@ -1097,7 +1233,7 @@ function setKey(k, K) {
 function pickMode(m) {
   sdMode = m;
   if (typeof SW !== 'undefined') SW[0].at = m;
-  try { localStorage.setItem('hdhr-sd-mode-v5', String(sdMode)); } catch (e) {}
+  try { localStorage.setItem('hdhr-sd-mode-v6', String(sdMode)); } catch (e) {}
   if (cur >= 0) { retries = 0; clearTimeout(tuneTimer); tuneTimer = setTimeout(play, 700); }
 }
 /* a direct picture whose stream has gone quiet (nothing arriving for ten seconds) is started again */

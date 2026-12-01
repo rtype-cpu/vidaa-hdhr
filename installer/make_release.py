@@ -178,6 +178,7 @@ def main():
         print("  checked      the relay has no /chip/ address")
     open(os.path.join(out, "tvplayer.html"), "w", encoding="utf-8", newline="\n").write(page)
     shutil.copyfile(os.path.join(REPO, "tile", "hdhr.png"), os.path.join(out, "hdhr.png"))
+    shutil.copyfile(os.path.join(REPO, "relay", "media-helper.js"), os.path.join(out, "media-helper.js"))
 
     if a.launcher:
         boot = os.path.join(out, "launcher", "boot-service")

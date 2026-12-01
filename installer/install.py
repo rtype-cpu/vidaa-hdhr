@@ -46,7 +46,9 @@ PROGRAMS = [
     ("hdhr-relay", HOME + "/hdhr-relay", "loads"),          # 32-bit: finds the HDHomeRun, serves the page, starts the other two
     ("tvgpu-helper", HOME + "/tvgpu-helper", "loads"),      # 32-bit: hardware decoding, graphics chip, display, sound
     ("ffmpeg", HOME + "/ffmpeg", "version"),                # 64-bit, static: takes the HDHomeRun's stream apart
+    ("media-helper.js", HOME + "/media-helper.js", "script"),  # run with the TV's own Node.js: the "TV's media player" picture mode
 ]
+PHOENIX = "/APPS/pkgs/tv.vidaa.app.phoenix/current/bin/phoenix"   # the TV's own Node.js program, which runs media-helper.js
 PAGE = "tvplayer.html"                          # the tile's page, with @TOKEN@ where the launcher's token goes
 ICON = "hdhr.png"
 TILE_ID, TILE_TITLE = "hdhr", "Live TV"
@@ -277,7 +279,13 @@ def starts(tv):
     bad = 0
     for name, remote, test in PROGRAMS:
         folder, base = remote.rsplit("/", 1)
-        if test == "version":    # the converter stands alone: ask it for its version
+        if test == "script":     # not a program: what it needs is the TV's own Node.js program and its model add-on
+            rc, out, err = tv.run("[ -x '%s' ] && [ -f /APPS/pkgs/tv.vidaa.jsservice.basic/current/services/tvinfo/build/Release/tvinfo.node ] && echo there" % PHOENIX)
+            good = "there" in out
+            if not good:         # only that one picture mode needs it: the rest of Live TV works without
+                print("  --   %s (this TV lacks the Node.js program it needs: the \"TV's media player\" picture mode will not work)" % remote)
+                continue
+        elif test == "version":  # the converter stands alone: ask it for its version
             rc, out, err = tv.run("cd '%s' && ./%s -hide_banner -version 2>&1" % (folder, base), timeout=60)
             good = "ffmpeg version" in out
         else:                    # ask the system's loader whether every library the program needs is there
