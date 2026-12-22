@@ -44,6 +44,20 @@ calling it.
   access code, and loads the channel logos that answer names from Silicondust's picture server. A
   settings row keeps both to the broadcast instead (README, "What it asks of the internet").
 
+## The native version (alvidaa's Lane 4)
+
+The package runs as root too (`"runAs": "root"`), for the same reasons, and uses the same relay, with the same
+limits as above. What differs:
+
+- alvidaa's launcher starts it; the launcher service below is not used, and no token is involved.
+- It keeps its settings, the HDHomeRun's address, the latest guide and the logos in
+  `/APPS/alvidaa/app-data/livetv-hdhr/`.
+- The guide and logos are brought by a small program, `hdhr-fetch`, with the TV's own libcurl. It only uses https
+  and always checks the server's certificate, against Mozilla's list, which comes in the package. The same settings
+  row turns this off. The logos, pictures from the internet, are read by
+  [stb_image](https://github.com/nothings/stb) inside the program that runs as root.
+- If its programs are not marked as executable after installing, its start script marks them.
+
 ## The launcher service
 
 The Home-screen tile works through `vidaa-app-launcher`, from the

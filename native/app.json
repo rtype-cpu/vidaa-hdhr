@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "livetv-hdhr",
+  "name": "Live TV HDHR",
+  "exec": "bin/start.sh",
+  "args": [],
+  "libraryPaths": [],
+  "env": {},
+  "runAs": "root",
+  "homeKey": "sigterm",
+  "icon": "icon.png"
+}

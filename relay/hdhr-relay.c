@@ -241,7 +241,9 @@ static void info_release(void);
  * The page asks for the state every few seconds; when it has asked nothing for MEDIA_QUIET seconds (it
  * was closed without saying so), the player is stopped. */
 #define MEDIA_STATUS "/dev/shm/hdhr-media.json"
-#define MEDIA_HELPER_JS "/APPS/hdhr/media-helper.js"
+/* where our own files are: the packaged app (native/) runs from a read-only folder and says so */
+#define FROM_ENV(name, usual) (getenv(name) ? getenv(name) : (usual))
+#define MEDIA_HELPER_JS FROM_ENV("HDHR_MEDIA_JS", "/APPS/hdhr/media-helper.js")
 #define PHOENIX_BIN "/APPS/pkgs/tv.vidaa.app.phoenix/current/bin/phoenix"
 #define MEDIA_QUIET 25
 static pid_t media_pid;
@@ -412,7 +414,7 @@ static int say(int fd, const char *s) { return write_all(fd, s, strlen(s)); }
  * search is made again. With more than one HDHomeRun the remembered one is preferred, else the first
  * to answer.
  */
-#define BOX_FILE "/APPS/hdhr/hdhomerun.addr"
+#define BOX_FILE FROM_ENV("HDHR_BOX_FILE", "/APPS/hdhr/hdhomerun.addr")
 static int box_auto;
 static double box_checked;
 
@@ -1181,7 +1183,8 @@ static void serve_converted(int c, const char *number, int audio, int height, in
              * processor cannot keep up with full-width 1080p50 by itself. Always full width: the hardware
              * encoder's stream cannot say that its pixels are not square. */
             width = full;
-            snprintf(vf, sizeof(vf), "tvgpu=w=%d:h=%d%s", width, height, gpu == 2 ? ":display=1" : "");
+            snprintf(vf, sizeof(vf), "tvgpu=w=%d:h=%d%s%s%s", width, height, gpu == 2 ? ":display=1" : "",
+                     getenv("HDHR_HELPER") ? ":helper=" : "", FROM_ENV("HDHR_HELPER", ""));
         }
         else
             snprintf(vf, sizeof(vf), "bwdif=1,scale=w='if(gt(dar,1.5),%d,%d)':h=%d:flags=%s,setsar=%d/%d",

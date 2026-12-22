@@ -74,3 +74,12 @@ repository is that: the FFmpeg release named above, the three added files in `sr
 place of `prebuilt/ffmpeg`, which the installer copies to `/APPS/hdhr/ffmpeg` on the TV.
 
 The configuration the built program reports about itself (`ffmpeg -version`) is the same list.
+
+## The native app (`native/`)
+
+- **DejaVu fonts**: the lettering in `letters.bin` is drawn from them. Licence: `native/fonts/DejaVu-LICENSE`.
+- **`native/directfb.h`** and the way the window is opened come from alvidaa's native-app-starter example
+  (https://github.com/carteakey/alvidaa, MIT). Licence: `native/ALVIDAA-LICENSE`.
+- **`native/stb_image.h`** by Sean Barrett and others reads the channel logos. Public domain or MIT, as stated at its end.
+- **`native/cacert.pem`** is Mozilla's list of certificate authorities, unchanged from the Python package certifi
+  2026.11.20 (https://github.com/certifi/python-certifi). Mozilla Public License 2.0: https://mozilla.org/MPL/2.0/.

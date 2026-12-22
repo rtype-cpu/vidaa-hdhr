@@ -5,6 +5,10 @@ channels from a Silicondust HDHomeRun network tuner, for a TV with no aerial soc
 The tile is called **Live TV HDHR**, so that it is not taken for the TV's own Live TV. (Up to version
 0.1.4 it was called "Live TV"; installing a newer version over it renames the tile.)
 
+There are two versions: the **web version**, a tile on the TV's Home screen (most of this page), and a
+**native version** for alvidaa's Lane 4 launcher, which draws its own menus and is installed by alvidaa's tools
+([below](#the-native-version-for-alvidaas-lane-4)).
+
 > **You need a TV that is already rooted.** This project does not root a TV and does not explain how.
 > Root access comes from [alvidaa](https://github.com/carteakey/alvidaa): start there, and come back
 > when you can log in to your TV as root over SSH.
@@ -198,6 +202,30 @@ installer checks for them).
 Radio channels are in the list too. They have no picture: the page shows the station's name, and the
 sound is played through the TV's own media player.
 
+## The native version, for alvidaa's Lane 4
+
+[alvidaa](https://github.com/carteakey/alvidaa)'s Lane 4 is a launcher of its own that starts programs, not only web
+pages. For it there is a package, `livetv-hdhr-<version>.tar.gz` on the Releases page: the same relay, converter and
+graphics helper, with the page replaced by a program that draws the banner, lists, guide and settings itself.
+It needs neither the web version nor the vidaa-retro launcher service, and can be on the TV beside the web version.
+
+In a copy of alvidaa, with its Lane 4 launcher already on the TV:
+
+```sh
+python backends/directfb-launcher/tv-runner/install-standalone.py install-app livetv-hdhr-0.2.0.tar.gz --host <tv> --port <port> --key <key> --execute
+```
+
+Without `--execute` it changes nothing on the TV. `remove-app livetv-hdhr` in place of `install-app <file>` takes it off again.
+
+**What it does not have yet**, next to the web version: the "TV's own player" picture mode, and choosing the TV's
+picture preset by the kind of programme. Favourites and settings are its own, not shared with the web version.
+
+**Tested** on the one TV above, on 2026-12-22, in two trials of alvidaa's launcher (v4.0 with its HDMI4 fix):
+playing in both picture modes, the menus over the picture, the guide and logos, and leaving. On alvidaa v4.0 itself,
+leaving any app ends the launcher if the TV's current input is HDMI4; that is fixed in alvidaa's main branch.
+
+What it is made of and how to build it: [native/](native/README.md).
+
 ## What it needs
 
 **A Hisense VIDAA TV that is already rooted, with root SSH working** (see the top of this page), and
@@ -305,6 +333,7 @@ unless the viewer chooses otherwise with Yellow.
 | [docs/now-and-next.md](docs/now-and-next.md), [docs/subtitles.md](docs/subtitles.md), [docs/shape.md](docs/shape.md) | The three readers, what they give, and how to try them on a recording |
 | [docs/hdhomerun-control.md](docs/hdhomerun-control.md) | The HDHomeRun's control port, and the tuner lock the relay takes and releases |
 | `relay/`, `src/`, `tile/` | The relay, the helper and FFmpeg additions, the page |
+| [native/](native/README.md) | The native version for alvidaa's Lane 4: the program, its tests and its package |
 | `tv/`, `tools/` | Scripts that run on the TV for measuring; build wrappers and PC-side test programs |
 | [THIRD-PARTY.md](THIRD-PARTY.md), `licenses/` | What the ready-built programs are made from, and under which licences |
 
