@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vidaa-hdhr installer: puts Live TV (for an HDHomeRun) on a rooted Hisense VIDAA TV, from a PC.
+"""vidaa-hdhr installer: puts Live TV HDHR (for an HDHomeRun) on a rooted Hisense VIDAA TV, from a PC.
 
     python install.py                                   (it asks for the TV's address and your key)
     python install.py --tv TV_IP --key path/to/your/private/key        (python3 on Linux and macOS)
@@ -51,7 +51,7 @@ PROGRAMS = [
 PHOENIX = "/APPS/pkgs/tv.vidaa.app.phoenix/current/bin/phoenix"   # the TV's own Node.js program, which runs media-helper.js
 PAGE = "tvplayer.html"                          # the tile's page, with @TOKEN@ where the launcher's token goes
 ICON = "hdhr.png"
-TILE_ID, TILE_TITLE = "hdhr", "Live TV"
+TILE_ID, TILE_TITLE = "hdhr", "Live TV HDHR"
 LAUNCH_KEY = "hdhrtv"
 LAUNCH_LINE = "hdhrtv=Launcher-hdhrtv auto 18555 10"   # find the HDHomeRun itself; port; seconds without a caller before it exits
 LAUNCHER = "/APPS/launcher"
@@ -194,7 +194,7 @@ def check(tv):
         stop("The check did not finish (%s). Nothing was installed." % (err.strip() or "no verdict"))
     stops = sum(1 for l in lines if l.startswith("STOP"))
     if stops:
-        stop("The check found %d thing(s) that stop Live TV from working here (the STOP lines).\n"
+        stop("The check found %d thing(s) that stop Live TV HDHR from working here (the STOP lines).\n"
              "Nothing was installed. installer/README.md says what each line means." % stops)
     return any(l.startswith("BUSY") for l in lines), sum(1 for l in lines if l.startswith("DIFF"))
 
@@ -232,7 +232,7 @@ def find_hdhomerun():
         pass
     if not found:
         print("None answered from this PC. That may only mean this PC is on a different part of the network.")
-        print("The TV looks for the HDHomeRun itself each time Live TV starts, so nothing needs setting.")
+        print("The TV looks for the HDHomeRun itself each time Live TV HDHR starts, so nothing needs setting.")
         return
     for address in found:
         try:
@@ -247,7 +247,7 @@ def find_hdhomerun():
         if not lineup:
             print("  Its channel list is empty: run a channel scan from the HDHomeRun's own web page first.")
         if "dvbt" not in firmware.lower():
-            print("  NOT TESTED: Live TV was made with a DVB-T model (aerial TV as used in Australia and Europe).")
+            print("  NOT TESTED: Live TV HDHR was made with a DVB-T model (aerial TV as used in Australia and Europe).")
             print("  This one reports \"%s\". Pictures may still work; subtitles and programme names are DVB only." % firmware)
     if len(found) > 1:
         print("More than one answered. The TV uses the first one it finds and then remembers it.")
@@ -282,7 +282,7 @@ def starts(tv):
         if test == "script":     # not a program: what it needs is the TV's own Node.js program and its model add-on
             rc, out, err = tv.run("[ -x '%s' ] && [ -f /APPS/pkgs/tv.vidaa.jsservice.basic/current/services/tvinfo/build/Release/tvinfo.node ] && echo there" % PHOENIX)
             good = "there" in out
-            if not good:         # only that one picture mode needs it: the rest of Live TV works without
+            if not good:         # only that one picture mode needs it: the rest of Live TV HDHR works without
                 print("  --   %s (this TV lacks the Node.js program it needs: the \"TV's media player\" picture mode will not work)" % remote)
                 continue
         elif test == "version":  # the converter stands alone: ask it for its version
@@ -312,7 +312,7 @@ def launcher_files(a, source):
 
 
 def tile(tv, a, source):
-    """The Home-screen tile: the launcher service's entry for Live TV, the tile's page, and the tile."""
+    """The Home-screen tile: the launcher service's entry for Live TV HDHR, the tile's page, and the tile."""
     import base64
     import json
     import secrets
@@ -335,7 +335,7 @@ def tile(tv, a, source):
         print("The programs are installed; the page and the launcher entry are left out.")
         return False
     if not a.no_launcher and not have_launcher and not can_add_launcher:
-        print("The tile is only a web page: it asks a small launcher service on the TV to start Live TV.")
+        print("The tile is only a web page: it asks a small launcher service on the TV to start Live TV HDHR.")
         print("This TV does not have that service (vidaa-app-launcher, from the vidaa-retro project).")
         if not spare:
             print("This copy of the installer does not carry it either. Install it with vidaa-retro's installer")
@@ -349,14 +349,14 @@ def tile(tv, a, source):
         return False
     if a.no_launcher:
         print("The tile is a small page on the TV. With --no-launcher nothing of a launcher service is read,")
-        print("installed or changed, and the page is given no launcher token: starting Live TV's relay is")
+        print("installed or changed, and the page is given no launcher token: starting Live TV HDHR's relay is")
         print("left to you (what that takes is said at the end). This step:")
     else:
-        print("The tile is a small page on the TV. It asks a launcher service to start Live TV's relay. This step:")
+        print("The tile is a small page on the TV. It asks a launcher service to start Live TV HDHR's relay. This step:")
     if a.no_launcher:
         pass
     elif have_launcher:
-        print("  - uses the launcher service already on this TV, and adds Live TV to its list of programs")
+        print("  - uses the launcher service already on this TV, and adds Live TV HDHR to its list of programs")
     else:
         print("  - installs the launcher service (it listens on the TV itself only, and starts only the programs")
         print("    on its list), gives it a token for this TV, and adds it to the TV's start-up services")
@@ -464,6 +464,8 @@ def tile(tv, a, source):
                 entries[i] = entry
                 kept = edit_in_place(tv, APPINFO, json.dumps(info, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), "tile list")
                 print("  the tile was brought up to date (the old list is kept as %s)" % kept.rsplit("/", 1)[1])
+                if e.get("Title") != TILE_TITLE:
+                    print("  the Home screen shows the tile's new name, \"%s\", after the TV's next restart" % TILE_TITLE)
             else:
                 print("  the tile is already on the Home screen")
             break
@@ -514,14 +516,14 @@ def tile(tv, a, source):
 
 def uninstall(tv, yes):
     import json
-    print("\n== Taking Live TV off again ==")
+    print("\n== Taking Live TV HDHR off again ==")
     rc, out, _ = tv.run("cat %s 2>/dev/null" % LIST)
     rows = [l.split("\t") for l in out.splitlines() if l and not l.startswith("#")]
     if not rows:
         stop("There is no list of installed files on the TV (%s), so there is nothing this can safely remove." % LIST)
     rc, out, _ = tv.run("for p in /proc/[0-9]*; do c=$(cat $p/comm 2>/dev/null); case \"$c\" in hdhr-relay|Launcher-hdhrtv|tvgpu-helper) echo busy;; esac; done")
     if "busy" in out:
-        stop("Live TV is running on the TV. Leave it (Back on the remote), wait ten seconds, then run this again.")
+        stop("Live TV HDHR is running on the TV. Leave it (Back on the remote), wait ten seconds, then run this again.")
     files = [r for r in rows if r[0] == "file" and len(r) >= 4 and r[2] != "-"]
     dirs = [r[1] for r in rows if r[0] == "dir" and len(r) >= 2]
     print("%d files were installed by this script. Each is removed only if it is still the file that was installed;" % len(files))
@@ -562,9 +564,9 @@ def uninstall(tv, yes):
         first = [r for r in rows if r[0] == "allow"][0]
         if len(first) >= 3 and first[2] != "-":   # a line that was there before this script: put it back
             lines.append(first[2])
-            print("  Live TV's line in the launcher's list is put back as it was before")
+            print("  Live TV HDHR's line in the launcher's list is put back as it was before")
         else:
-            print("  Live TV's line removed from the launcher's list")
+            print("  Live TV HDHR's line removed from the launcher's list")
         tv.run("cat > %s/allowlist.new && chmod 644 %s/allowlist.new && mv %s/allowlist.new %s/allowlist" % ((LAUNCHER,) * 4), data=("\n".join(lines) + "\n").encode())
     launcher_ours = [r for r in files if r[1] in (LAUNCHER + "/vidaa-app-launcher", PACKAGE) or "/vidaa_app_launcher/" in r[1]]
     if launcher_ours and others:
@@ -621,7 +623,7 @@ def main():
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
-    p = argparse.ArgumentParser(description="Installs Live TV (for an HDHomeRun) on a rooted Hisense VIDAA TV.")
+    p = argparse.ArgumentParser(description="Installs Live TV HDHR (for an HDHomeRun) on a rooted Hisense VIDAA TV.")
     p.add_argument("--tv", default=None, help="the TV's address on your network (asked for if left out)")
     p.add_argument("--key", default=None, help="your private key for the TV's root SSH: OpenSSH format, or a PuTTY .ppk (asked for if left out)")
     p.add_argument("--port", type=int, default=None, help="the TV's SSH port (found or asked for if left out; alvidaa's notes use 2222, the test TV used 8009)")
@@ -638,23 +640,23 @@ def main():
     p.add_argument("--yes", action="store_true", help="do not ask; take the default answer everywhere (it never restarts the TV)")
     p.add_argument("--uninstall", action="store_true", help="remove what this script installed, and put back what it replaced")
     p.add_argument("--trial", action="store_true",
-                   help="for testing this installer: install under other names (folder, tile, launcher entry) beside an existing Live TV, "
+                   help="for testing this installer: install under other names (folder, tile, launcher entry) beside an existing Live TV HDHR, "
                         "which is left alone. The trial copy is not for watching; take it off again with --trial --uninstall")
     a = p.parse_args()
     if a.trial:
         # Everything this script names on the TV gets a name of its own, so that a first-time install can be
-        # tried on a TV that already has Live TV. The programs themselves still look in /APPS/hdhr when run,
+        # tried on a TV that already has Live TV HDHR. The programs themselves still look in /APPS/hdhr when run,
         # so the trial tile is not for watching: it is there to prove the installing and the removing.
         global HOME, LIST, PAGES, TILE_ID, TILE_TITLE, LAUNCH_KEY, LAUNCH_LINE, LEFTOVERS, PROGRAMS
         PROGRAMS = [(n, r.replace(HOME, "/APPS/hdhr-trial"), t) for n, r, t in PROGRAMS]
         HOME = "/APPS/hdhr-trial"
         LIST = HOME + "/installed.txt"
         PAGES = "/var/local/hdhr-trial"
-        TILE_ID, TILE_TITLE = "hdhr-trial", "Live TV (installer trial)"
+        TILE_ID, TILE_TITLE = "hdhr-trial", "Live TV HDHR (installer trial)"
         LAUNCH_KEY = "hdhrtrial"
         LAUNCH_LINE = "hdhrtrial=Launcher-hdhrtrial auto 18556 10"
         LEFTOVERS = [HOME + "/hdhomerun.addr"]
-        print("TRIAL: installing under other names (%s, tile \"%s\"). An existing Live TV is not touched.\n" % (HOME, TILE_TITLE))
+        print("TRIAL: installing under other names (%s, tile \"%s\"). An existing Live TV HDHR is not touched.\n" % (HOME, TILE_TITLE))
 
     # Anything not given is asked for. The address, the port and where the key is (never the key itself)
     # are remembered in a small file in your home folder, and offered as the answer next time.
@@ -680,8 +682,8 @@ def main():
         return answer or default or ""
 
     if not a.tv or not a.key:
-        print("Live TV installer. It needs to know where your TV is and which key opens its root SSH.")
-        print("(Your TV must already be rooted: see \"Before you start\" in README.md.)\n")
+        print("Live TV HDHR installer. It needs to know where your TV is and which key opens its root SSH.")
+        print("(Your TV must already be rooted: see \"Quick start\" in README.md.)\n")
     if not a.tv:
         a.tv = question("The TV's address on your network (the TV shows it under Settings > Network)", last.get("tv"))
         if not a.tv:
@@ -753,7 +755,7 @@ def main():
         print("\nChecks finished. Nothing was installed or copied (--check-only).")
         return
     if busy:
-        stop("Live TV is running on the TV now (the BUSY line). Leave it with Back on the remote, wait ten\n"
+        stop("Live TV HDHR is running on the TV now (the BUSY line). Leave it with Back on the remote, wait ten\n"
              "seconds for its relay to stop, then run this again. Nothing was installed.")
     if diffs and not ask("\nThis TV differs from the test TV in %d way(s) (the DIFF lines). Carry on?" % diffs, True, a.yes):
         stop("Stopped at your request. Nothing was installed.")
@@ -764,21 +766,21 @@ def main():
         stop("%d program(s) did not start: see the FAIL lines above. The tile was not set up.\n"
              "`%s installer/install.py --uninstall` puts back what was there before." % (bad, PY))
     tiled = tile(tv, a, source)
-    print("\nFinished. Live TV is on the TV%s." % ("" if tiled else ", without its Home-screen tile"))
+    print("\nFinished. Live TV HDHR is on the TV%s." % ("" if tiled else ", without its Home-screen tile"))
     if a.no_launcher and tiled:
         port = LAUNCH_LINE.split()[2]
         print("""
-No launcher was set up (--no-launcher), so nothing on the TV starts Live TV's relay yet. That part is yours:
+No launcher was set up (--no-launcher), so nothing on the TV starts Live TV HDHR's relay yet. That part is yours:
   - The tile's page only shows pictures while the relay is running on the TV. Have this started as root,
     by whatever means your TV has, each time the tile is opened, or keep it running:
         %s/hdhr-relay auto %s <idle seconds>
   - <idle seconds> is how long the relay waits with no page calling it before it stops by itself. A relay
     started with a short time (the launcher uses 10) has to be started again for every viewing; a long
     time keeps it there between viewings.
-  - The page waits several seconds for the relay after it opens. If none answers it says that Live TV
+  - The page waits several seconds for the relay after it opens. If none answers it says that Live TV HDHR
     could not start because its relay is not running: open the tile again once it is.""" % (HOME, port))
     print("""
-On the TV: open the Live TV tile. It finds the HDHomeRun by itself and starts on the last channel watched.
+On the TV: open the Live TV HDHR tile. It finds the HDHomeRun by itself and starts on the last channel watched.
   Channel up/down                  next and previous channel
   Number buttons, then OK          go to a channel
   OK                               channel list

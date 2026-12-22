@@ -9,7 +9,7 @@ The result is build-converter/ffmpeg. What it does:
      repository. If it is not there the script says where to get it, and fetches it only if --fetch is given
      (https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz, checked against the size and SHA-256 below);
   2. adds our files to it (enc_patch.py): the `tvgpu` filter, the `h264_tvenc` encoder, the `tvpcm` format;
-  3. runs FFmpeg's own `configure` in build-converter/ with only the parts Live TV uses switched on;
+  3. runs FFmpeg's own `configure` in build-converter/ with only the parts Live TV HDHR uses switched on;
   4. compiles and links (build.py, which needs no `make`: Windows has none).
 
 Needs: Python 3, the Zig compiler (0.17.1 was used; --zig, $ZIG, tools/zig.local or the PATH), and a
@@ -30,7 +30,7 @@ VERSION = "7.1.1"
 URL = "https://ffmpeg.org/releases/ffmpeg-%s.tar.xz" % VERSION
 TARBALL_SHA256 = "733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1"
 
-# Only what Live TV uses. The lists matter: everything else is left out of the program.
+# Only what Live TV HDHR uses. The lists matter: everything else is left out of the program.
 CONFIGURE = [
     "--enable-cross-compile", "--arch=aarch64", "--target-os=linux",
     "--cc=../tools/tvcc64", "--ar=../tools/tvar", "--ranlib=../tools/tvranlib", "--host-cc=../tools/hostcc",
@@ -69,7 +69,7 @@ def unpack(tarball, vendor):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Builds Live TV's converter (FFmpeg with this project's additions).")
+    p = argparse.ArgumentParser(description="Builds Live TV HDHR's converter (FFmpeg with this project's additions).")
     p.add_argument("--ffmpeg", default=None, help="an unpacked FFmpeg %s source folder (default: vendor/ffmpeg-%s)" % (VERSION, VERSION))
     p.add_argument("--tarball", default=None, help="an ffmpeg-%s.tar.xz you already have: it is checked and unpacked into vendor/" % VERSION)
     p.add_argument("--fetch", action="store_true", help="download the source from ffmpeg.org if it is not there")

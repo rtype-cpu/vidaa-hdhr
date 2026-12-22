@@ -7,7 +7,7 @@ of its own state.
 
 ## Method
 
-1. Make sure Live TV is not open on the TV and nobody is watching it.
+1. Make sure Live TV HDHR is not open on the TV and nobody is watching it.
 2. Start the installed relay on the TV and bring its port to the PC through SSH:
 
        ssh -L 18555:127.0.0.1:18555 root@<tv> 'cd /APPS/hdhr && ./hdhr-relay auto 18555 20 & sleep 1500'

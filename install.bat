@@ -1,5 +1,5 @@
 @echo off
-rem Starts the Live TV installer. Double-click it, or run it from a command prompt with options.
+rem Starts the Live TV HDHR installer. Double-click it, or run it from a command prompt with options.
 cd /d "%~dp0"
 where py >nul 2>nul
 if not errorlevel 1 (

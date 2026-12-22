@@ -1,5 +1,5 @@
 @echo off
-rem Takes Live TV off the TV again: removes what the installer put there and puts back what it replaced.
+rem Takes Live TV HDHR off the TV again: removes what the installer put there and puts back what it replaced.
 cd /d "%~dp0"
 where py >nul 2>nul
 if not errorlevel 1 (

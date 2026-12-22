@@ -1,5 +1,5 @@
 #!/bin/sh
-# tvcheck.sh: does this TV look able to run Live TV (vidaa-hdhr)?
+# tvcheck.sh: does this TV look able to run Live TV HDHR (vidaa-hdhr)?
 #
 # The installer runs it for you. By hand, on the TV, as root, over SSH:      sh tvcheck.sh
 # It only reads things; it changes nothing, starts nothing and shows nothing on the screen.
@@ -17,7 +17,7 @@ diff_() { echo "DIFF  $1"; diffs=$((diffs + 1)); }
 stop() { echo "STOP  $1"; stops=$((stops + 1)); }
 info() { echo "      $1"; }
 
-echo "Live TV compatibility check (reads only, shows nothing on screen)"
+echo "Live TV HDHR compatibility check (reads only, shows nothing on screen)"
 echo
 
 if [ "$(id -u 2>/dev/null)" = "0" ] || [ -r /proc/1/environ ]; then ok "running as root"; else stop "not running as root: the programs need root"; fi
@@ -31,7 +31,7 @@ model=$(sed 's/\x00//g' /proc/device-tree/model 2>/dev/null)
 case "$model" in
   *MT5896*|*MT9655*|*mt5896*|*mt9655*) ok "chip: $model" ;;
   "") diff_ "chip: the TV does not say (test TV: MediaTek MT5896, sold as MT9655)" ;;
-  *) diff_ "chip: $model (test TV: MediaTek MT5896, sold as MT9655). Live TV depends on this chip family's video decoder and display interface" ;;
+  *) diff_ "chip: $model (test TV: MediaTek MT5896, sold as MT9655). Live TV HDHR depends on this chip family's video decoder and display interface" ;;
 esac
 if grep -q aarch64 /proc/version 2>/dev/null || [ -e /lib/ld-linux-aarch64.so.1 ] || [ -d /sys/kernel/debug ] && grep -q "CPU architecture: 8" /proc/cpuinfo 2>/dev/null; then
   ok "64-bit kernel (the converter is a 64-bit program; it is tried for real after copying)"
@@ -105,15 +105,15 @@ mode=$(getenforce 2>/dev/null)
 [ -n "$mode" ] && info "SELinux: $mode (the test TV: Enforcing; it is left as it is)"
 
 # ---- what is already there -----------------------------------------------------------------------
-[ -e /APPS/hdhr/hdhr-relay ] && info "Live TV is already on this TV (/APPS/hdhr): installing again updates it"
+[ -e /APPS/hdhr/hdhr-relay ] && info "Live TV HDHR is already on this TV (/APPS/hdhr): installing again updates it"
 running=""
 for p in /proc/[0-9]*; do
   c=$(cat $p/comm 2>/dev/null)
   case "$c" in hdhr-relay|Launcher-hdhrtv|tvgpu-helper) running="$running $c" ;; esac
 done
-[ -n "$running" ] && echo "BUSY  Live TV is running now ($running ): close it on the TV before installing"
+[ -n "$running" ] && echo "BUSY  Live TV HDHR is running now ($running ): close it on the TV before installing"
 
 echo
-if [ "$stops" -gt 0 ]; then echo "VERDICT: $stops thing(s) stop Live TV from working on this TV as built."
-elif [ "$diffs" -gt 0 ]; then echo "VERDICT: what Live TV needs is here, with $diffs difference(s) from the test TV."
-else echo "VERDICT: what Live TV needs is here, the same as on the test TV."; fi
+if [ "$stops" -gt 0 ]; then echo "VERDICT: $stops thing(s) stop Live TV HDHR from working on this TV as built."
+elif [ "$diffs" -gt 0 ]; then echo "VERDICT: what Live TV HDHR needs is here, with $diffs difference(s) from the test TV."
+else echo "VERDICT: what Live TV HDHR needs is here, the same as on the test TV."; fi

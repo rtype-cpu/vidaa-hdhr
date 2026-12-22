@@ -1,4 +1,4 @@
-# Instructions for an AI assistant: installing Live TV on a user's TV
+# Instructions for an AI assistant: installing Live TV HDHR on a user's TV
 
 This file is written for an AI coding assistant that can run commands on the user's PC. The user has
 asked you to install vidaa-hdhr on their Hisense VIDAA television. Follow this file. Use
@@ -49,7 +49,7 @@ If the TV is not rooted, or they have no root SSH, stop: this project cannot hel
 to https://github.com/carteakey/alvidaa.
 
 Tell the user about the one other thing the TV needs, before installing: **a way to start a program
-that is not a web page.** A Home tile is only a web page and cannot start Live TV's programs itself.
+that is not a web page.** A Home tile is only a web page and cannot start Live TV HDHR's programs itself.
 The launcher service of the vidaa-retro project (https://github.com/rtype-cpu/vidaa-retro) does this,
 and the installer handles it: it uses the launcher already on the TV, or installs the copy in the
 installer zip with the user's yes. Any other method the user already has for starting a program on the
@@ -91,7 +91,7 @@ Run the check command.
 - **If any line says `STOP`, go no further.** Tell the user what the TV lacks. Most `STOP` lines mean
   the TV does not have the hardware decoder, display interface or graphics driver this project is built
   on, and no setting will change that.
-- `BUSY` means Live TV is running on the TV: ask the user to leave it with Back and wait ten seconds.
+- `BUSY` means Live TV HDHR is running on the TV: ask the user to leave it with Back and wait ten seconds.
 - `DIFF` lines mean the TV differs from the test TV. Explain what could go wrong, and ask the user
   whether to carry on.
 - Tell the user what the HDHomeRun search found. If nothing answered, that may only mean the PC is on
@@ -101,7 +101,7 @@ Run the check command.
 ### 2. Install
 
 Explain in two or three sentences what the tile needs (`SECURITY.md`): the relay runs as root while
-Live TV is open and listens only on the TV itself; the tile starts it through the launcher service,
+Live TV HDHR is open and listens only on the TV itself; the tile starts it through the launcher service,
 which runs as root all the time, listens only on the TV itself and can start only the programs on its
 list. Ask whether they want the tile. Then, with their yes to the install itself, run the matching
 install command. Report every file it says it replaced, and any line that says `FAIL` or `NOT RUNNING`.
@@ -121,7 +121,7 @@ switch the TV off at the wall for a few seconds, or you run `ssh -i <key> -p <po
 Tell the user, briefly:
 
 - what is installed, and what was left out;
-- how to use it: open the Live TV tile; channel up and down, numbers, OK, Back to leave; Red shows the
+- how to use it: open the Live TV HDHR tile; channel up and down, numbers, OK, Back to leave; Red shows the
   help screen with the rest;
 - that the first start takes a few seconds while the TV finds the HDHomeRun;
 - how to undo everything: the uninstall command, or `uninstall.bat`;
@@ -133,7 +133,7 @@ Do not try to make it work by trial and error on the TV.
 
 - **"No HDHomeRun found" on the TV:** check that the HDHomeRun's own web page opens from the PC and
   lists channels; that the TV and the HDHomeRun are on the same network (not a guest network).
-- **A black screen after leaving Live TV:** press Home; if the TV's own apps then show sound but no
+- **A black screen after leaving Live TV HDHR:** press Home; if the TV's own apps then show sound but no
   picture, restart the TV.
 - **The tile does nothing:** read the last lines of `/var/local/vidaa-app-launcher.log` on the TV and
   show them to the user. Do not print the tile's page.

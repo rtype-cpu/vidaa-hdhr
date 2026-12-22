@@ -116,7 +116,7 @@ def private_finds(path):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Builds the files the Live TV installer copies to the TV.")
+    p = argparse.ArgumentParser(description="Builds the files the Live TV HDHR installer copies to the TV.")
     p.add_argument("--dev", action="store_true", help="keep the checking tools (a test build), into prebuilt-dev/")
     p.add_argument("--zig", default=None, help="the Zig compiler (default: $ZIG, tools/zig.local, or zig on the PATH)")
     p.add_argument("--converter", default=None, help="the built converter (default: build-converter/ffmpeg)")

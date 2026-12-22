@@ -2,6 +2,8 @@
 
 **Live TV from an HDHomeRun on a rooted Hisense VIDAA TV.** A Home-screen tile that plays free-to-air
 channels from a Silicondust HDHomeRun network tuner, for a TV with no aerial socket nearby.
+The tile is called **Live TV HDHR**, so that it is not taken for the TV's own Live TV. (Up to version
+0.1.4 it was called "Live TV"; installing a newer version over it renames the tile.)
 
 > **You need a TV that is already rooted.** This project does not root a TV and does not explain how.
 > Root access comes from [alvidaa](https://github.com/carteakey/alvidaa): start there, and come back
@@ -107,17 +109,17 @@ on another model. Reports of what it says, on any TV, are welcome.
    ```sh
    python installer/install.py
    ```
-   It asks for the TV's address and your SSH key, checks whether the TV can run Live TV, and then asks
+   It asks for the TV's address and your SSH key, checks whether the TV can run Live TV HDHR, and then asks
    before each step. `--uninstall` (or `uninstall.bat`) takes it all off again.
 
    **Option 2: have an AI assistant do it with you.** If you use an AI coding assistant that can run
    commands on your PC (Claude Code and the like), open it in the unpacked folder and tell it:
    ```text
-   Read installer/AI-INSTALL.md and follow it to install Live TV on my TV.
+   Read installer/AI-INSTALL.md and follow it to install Live TV HDHR on my TV.
    ```
    [installer/AI-INSTALL.md](installer/AI-INSTALL.md) tells the assistant what to ask you, which steps
    to take and what it must never do.
-5. **Watch.** Open the Live TV tile.
+5. **Watch.** Open the Live TV HDHR tile.
 
 Not sure about your TV? `python installer/install.py --check-only` only looks: it copies nothing and
 starts nothing.
@@ -141,9 +143,9 @@ starts nothing.
 | Yellow | Picture shape: full screen, or 4:3 with bars. Direct picture mode only |
 | Blue | The signal in a word (Good, Interference detected or Bad), with what is on now and next. Pressed again while that shows: the details, for testing (the video as the stream describes it, the picture mode, the TV picture category chosen and why, reception, and in the direct mode what the graphics helper is doing) |
 | Red | Help: this list, on the TV |
-| Back | Leave Live TV |
+| Back | Leave Live TV HDHR |
 
-Volume and mute are the TV's own. Live TV starts on the channel last watched. Channels are in the
+Volume and mute are the TV's own. Live TV HDHR starts on the channel last watched. Channels are in the
 HDHomeRun's own order; to hide or reorder channels, do it on the HDHomeRun's web page.
 
 In the channel list a green dot marks the channel being watched, and each row shows the programme on
@@ -154,8 +156,8 @@ ordinary interlaced video is better left on Standard.
 
 | | Direct, decoded in hardware (the default) | TV's own player and picture processing |
 |---|---|---|
-| Who shows the picture | Live TV itself: the TV's hardware decoder decodes it, the graphics chip deinterlaces and scales it, and it goes straight onto the video plane; Live TV plays the sound and keeps the two in step | The TV's own media player, which decodes, deinterlaces, scales, reduces noise and sharpens as it does for its own tuner's channels |
-| Picture | The best of the two; the one this page describes | The TV's own processing. Live TV has the TV treat an interlaced channel as a broadcast, not as a video file: as a file it would look for film and comb ordinary video |
+| Who shows the picture | Live TV HDHR itself: the TV's hardware decoder decodes it, the graphics chip deinterlaces and scales it, and it goes straight onto the video plane; Live TV HDHR plays the sound and keeps the two in step | The TV's own media player, which decodes, deinterlaces, scales, reduces noise and sharpens as it does for its own tuner's channels |
+| Picture | The best of the two; the one this page describes | The TV's own processing. Live TV HDHR has the TV treat an interlaced channel as a broadcast, not as a video file: as a file it would look for film and comb ordinary video |
 | SD picture effect and picture shape | Yes | No: the settings panel shows them greyed, and Green and Yellow say so |
 | Choice of sound track | Yes | No: the channel's main sound track |
 | What it needs of the TV | Everything in "What it needs" below | The TV's media player, and the maker's picture-processing control for the broadcast treatment |
@@ -168,7 +170,7 @@ up as the TV's own media app does rather than as it does for a web page. On this
 better picture than the second mode, SD especially: the TV prepares a full-HD picture box for it (not a
 4K one) and uses the media app's processing. A web page cannot ask for that set-up, so the relay does: a
 small script, `media-helper.js`, run with the TV's own Node.js program, drives the TV's media player
-through the same model calls the media app uses, while Live TV's page stays on top with the banner,
+through the same model calls the media app uses, while Live TV HDHR's page stays on top with the banner,
 list, guide and settings. That player is made for files, so the relay holds the first 2.5 seconds of
 each channel back and hands them over at once (without that, HD stuttered for about ten seconds after a
 change); a channel change therefore takes a moment longer. By default the TV chooses its picture
@@ -211,7 +213,7 @@ these parts of its firmware, all of which the installer's check looks for:
 | The Home screen's tile list at `/APPS/websdk/Appinfo.json` | The tile |
 
 **A way to start a program that is not a web page.** A VIDAA Home tile is only a web page; it cannot
-start a program on the TV by itself, and Live TV's work is done by programs (the relay, the converter,
+start a program on the TV by itself, and Live TV HDHR's work is done by programs (the relay, the converter,
 the graphics helper). So the TV needs something that can start one when the tile asks:
 
 - **The launcher service from [vidaa-retro](https://github.com/rtype-cpu/vidaa-retro)**, our sister
@@ -244,7 +246,7 @@ the home network.
 - **Channel logos.** The guide's answer names a small logo for most channels; the page loads those it
   shows from Silicondust's picture server (`img.hdhomerun.com`).
 
-To keep Live TV entirely on the home network, open settings (Right) and set **Programme guide from** to
+To keep Live TV HDHR entirely on the home network, open settings (Right) and set **Programme guide from** to
 "The broadcast only": the guide and what is on then come from the broadcast itself, no logos are
 shown, and nothing is asked of the internet. If the service is unreachable or ever goes away, the same
 thing happens by itself: nothing breaks, the list is only plainer.

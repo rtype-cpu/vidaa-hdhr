@@ -17,7 +17,7 @@ slowly. The broadcast clock is on packet 0x14, about once in ten seconds.
 
 | HDHomeRun address | Carries packet 0x12? |
 |---|---|
-| `/auto/v<channel>`: one channel, as Live TV plays it | Not by itself: the HDHomeRun passes on only that channel's own packets |
+| `/auto/v<channel>`: one channel, as Live TV HDHR plays it | Not by itself: the HDHomeRun passes on only that channel's own packets |
 | `/auto/ch<frequency in Hz>`: a whole frequency | Yes, with the clock as well |
 
 The frequency of each channel is in the HDHomeRun's `lineup.json?tuning` (`Frequency`), and the

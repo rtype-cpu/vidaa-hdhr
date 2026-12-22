@@ -8,7 +8,7 @@ and the size from the stream, and nothing has to be set.
 
 **How far each has been tried.** 50-a-second broadcasts are received live from a tuner and watched
 in ordinary use. 59.94 has been watched on the TV's screen from recordings of two real North American broadcasts
-(1080i and 480i, MPEG-2 with AC-3 sound), played through the installed Live TV with no frame skipped; it
+(1080i and 480i, MPEG-2 with AC-3 sound), played through the installed Live TV HDHR with no frame skipped; it
 has not been received live from a tuner, because only a DVB-T tuner has been available.
 
 ## The picture rate
@@ -65,7 +65,7 @@ at 59.94 takes about 12 ms a picture. [performance.md](performance.md) has the o
 
 - `tv/rate_test.sh`, run on the TV, plays a clip for about 20 seconds through a helper kept in a folder
   of its own and prints the helper's rate line and its count of pictures shown and frames skipped.
-- A test build can play a recording through the installed Live TV in place of a channel
+- A test build can play a recording through the installed Live TV HDHR in place of a channel
   ([page-tests.md](page-tests.md)).
 
 ## Limits

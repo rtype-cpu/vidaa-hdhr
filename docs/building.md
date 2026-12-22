@@ -36,7 +36,7 @@ or, with the source already unpacked at `vendor/ffmpeg-7.1.1`, just `python buil
 against a SHA-256 before it is unpacked.
 
 It then adds this project's three files to the source tree (`enc_patch.py`), runs FFmpeg's `configure`
-in `build-converter/` with only the parts Live TV uses switched on, and compiles and links with
+in `build-converter/` with only the parts Live TV HDHR uses switched on, and compiles and links with
 `build.py`, which reads FFmpeg's own Makefiles to find out which files that configuration needs (there
 is no `make` on Windows). `configure` takes several minutes on Windows and the compile a few more. The
 result is `build-converter/ffmpeg`, under 5 MB.

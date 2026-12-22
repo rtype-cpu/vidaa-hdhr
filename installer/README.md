@@ -50,11 +50,11 @@ It asks before every step that changes anything on the TV.
 1. **Checks the TV** (reads only). `tvcheck.sh` is sent down the SSH connection and run from there, so
    not even the check is copied to the TV. Each line it prints starts with `ok`, `DIFF` (different from
    the test TV; it may still work) or `STOP` (the ready-built programs cannot work here). With any
-   `STOP` line the script ends and nothing is installed. If Live TV is running on the TV it also ends,
+   `STOP` line the script ends and nothing is installed. If Live TV HDHR is running on the TV it also ends,
    and asks you to close it first.
 2. **Looks for an HDHomeRun** from the PC, and says what it found: model, tuners, how many channels.
    This is information only. The installer stores nothing about the HDHomeRun: the TV finds it by
-   itself when Live TV starts, and remembers the address it found.
+   itself when Live TV HDHR starts, and remembers the address it found.
 3. **Copies the three programs** to `/APPS/hdhr`: the relay, the graphics helper and the converter,
    about 5 MB. Each file is checked after copying and only then takes its place. A file that was
    already there is kept beside it as `<name>.before-install-<date>`. Files that are already identical
@@ -73,10 +73,10 @@ TV to do so. That service, `vidaa-app-launcher`, belongs to the
   comes in the installer zip, makes a token for this TV (a shared secret between the launcher and the
   tile's page, made on your PC, sent straight to the TV and never shown), and adds the launcher to the
   TV's start-up services;
-- adds one line for Live TV to the launcher's list of programs (`/APPS/launcher/allowlist`), and gives
+- adds one line for Live TV HDHR to the launcher's list of programs (`/APPS/launcher/allowlist`), and gives
   the launcher its own name for the relay (a hard link, so nothing is stored twice);
 - writes the tile's page to `/var/local/hdhr/index.html`, with the TV's token put in on the way;
-- adds the tile "Live TV", with its icon, to the Home screen's tile list `/APPS/websdk/Appinfo.json`.
+- adds the tile "Live TV HDHR", with its icon, to the Home screen's tile list `/APPS/websdk/Appinfo.json`.
 
 Every file it changes is kept beside the new one. **A new tile appears after the TV is restarted**;
 the script asks whether to restart it and does not do so otherwise. Updating a tile that is already
@@ -108,7 +108,7 @@ keep it running:
 
 `<idle seconds>` is how long the relay waits with no page calling it before it stops by itself (the
 launcher uses 10). The page waits several seconds for the relay after it opens; if none answers it says
-that Live TV could not start because its relay is not running, and the tile has to be opened again
+that Live TV HDHR could not start because its relay is not running, and the tile has to be opened again
 once the relay is running. `--uninstall` takes off exactly what was installed and leaves any launcher
 alone.
 
@@ -125,7 +125,7 @@ alone.
 | `--from FOLDER` | Take the built files from another folder than `prebuilt/` |
 | `--launcher-from FOLDER` | A copy of the vidaa-retro project, to take the launcher from on a TV that has none (when the built files do not carry it) |
 | `--uninstall` | Take off what this script installed |
-| `--trial` | For testing the installer itself: install under other names (`/APPS/hdhr-trial`, its own tile and launcher line) beside an existing Live TV, which is left alone. The trial copy is not for watching. `--trial --uninstall` takes it off |
+| `--trial` | For testing the installer itself: install under other names (`/APPS/hdhr-trial`, its own tile and launcher line) beside an existing Live TV HDHR, which is left alone. The trial copy is not for watching. `--trial --uninstall` takes it off |
 
 ## Taking it off again
 
@@ -133,7 +133,7 @@ alone.
 python installer/install.py --uninstall
 ```
 
-or double-click `uninstall.bat`. Close Live TV on the TV first.
+or double-click `uninstall.bat`. Close Live TV HDHR on the TV first.
 
 The script keeps a list on the TV, `/APPS/hdhr/installed.txt`, of every file it copied, every folder it
 made, and the tile and launcher line it added. Uninstalling:
@@ -156,7 +156,7 @@ do the install with you. [AI-INSTALL.md](AI-INSTALL.md) is written for the assis
 assistant in the folder where you unpacked this project and tell it:
 
 ```text
-Read installer/AI-INSTALL.md and follow it to install Live TV on my TV.
+Read installer/AI-INSTALL.md and follow it to install Live TV HDHR on my TV.
 ```
 
 **You stay in charge of the TV.** The instructions tell the assistant to ask before anything that
@@ -170,7 +170,7 @@ All on the one test TV, from a Windows PC with an OpenSSH key.
 **Tested:**
 
 - The check, and the search for the HDHomeRun.
-- An install over an existing Live TV: the three programs are replaced and the older ones kept; a page,
+- An install over an existing Live TV HDHR: the three programs are replaced and the older ones kept; a page,
   tile and launcher line that are already right are left alone.
 - The check that each installed program starts, and a recorded clip and a live channel played by the
   newly installed programs.
@@ -184,11 +184,11 @@ All on the one test TV, from a Windows PC with an OpenSSH key.
 - `--no-launcher`, by `--trial`: the three programs, a page with no token and a new tile were installed,
   and the launcher's list, token and name for the relay kept their checksums. With the trial relay
   started by hand over SSH, the page played a live channel. `--trial --uninstall` then removed all of it
-  and left the tile list, the launcher's files and the existing Live TV byte for byte as they were.
+  and left the tile list, the launcher's files and the existing Live TV HDHR byte for byte as they were.
 
 **Not yet tested:**
 
-- A first install on a TV that has never had Live TV: the restart a new tile needs, and the new tile
+- A first install on a TV that has never had Live TV HDHR: the restart a new tile needs, and the new tile
   appearing on the Home screen.
 - Installing the launcher service itself (the test TV already has it).
 - `--no-launcher` on a TV that really has no launcher, and its tile opened from the Home screen with a

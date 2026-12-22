@@ -17,7 +17,7 @@ hardware decoder, the video plane and the sound. So:
 
 ## The relay
 
-`hdhr-relay` runs only while the Live TV page is open, and ends ten seconds after the page stops
+`hdhr-relay` runs only while the Live TV HDHR page is open, and ends ten seconds after the page stops
 calling it.
 
 - It listens on the TV's own loopback address only (`127.0.0.1:18555`). Nothing on your network can
@@ -25,7 +25,7 @@ calling it.
 - It answers any page on the TV that asks, without a token. What a caller can do: read the channel
   list and tuner status, and start and stop a channel.
 - While it runs, the relay itself turns off one of the TV's picture-processing switches (film
-  detection, which combs video on this TV) and turns it back on when Live TV is left.
+  detection, which combs video on this TV) and turns it back on when Live TV HDHR is left.
 - A test build (not a release) has a few more things: a `/chip/` address that
   passes one-line commands to the video chip's two debug nodes, for picture experiments; a
   `/pagestate` address that keeps what the page says it is showing; and a note file that makes the
@@ -53,7 +53,7 @@ limits it:
 
 - It listens on the TV's own loopback address only (`127.0.0.1:8008`).
 - A request can only choose one entry from a fixed list on the TV (`/APPS/launcher/allowlist`). The
-  program and its arguments come from that list, never from the request. Live TV adds one line to it.
+  program and its arguments come from that list, never from the request. Live TV HDHR adds one line to it.
 - It only starts files named `Launcher-*` in `/APPS/launcher/bin` that belong to root.
 - A request must carry the TV's token, made at random for each TV and stored in `/APPS/launcher/token`,
   readable by root only.
