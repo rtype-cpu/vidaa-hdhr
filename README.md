@@ -209,7 +209,7 @@ pages. For it there is a package, `livetv-hdhr-<version>.tar.gz` on the Releases
 graphics helper, with the page replaced by a program that draws the banner, lists, guide and settings itself.
 It needs neither the web version nor the vidaa-retro launcher service, and can be on the TV beside the web version.
 
-In a copy of alvidaa, with its Lane 4 launcher already on the TV:
+Use alvidaa v4.1 or later. In a copy of it, with its Lane 4 launcher already on the TV:
 
 ```sh
 python backends/directfb-launcher/tv-runner/install-standalone.py install-app livetv-hdhr-0.2.0.tar.gz --host <tv> --port <port> --key <key> --execute
@@ -217,12 +217,22 @@ python backends/directfb-launcher/tv-runner/install-standalone.py install-app li
 
 Without `--execute` it changes nothing on the TV. `remove-app livetv-hdhr` in place of `install-app <file>` takes it off again.
 
+It is also in alvidaa's Homebrew catalog, as `vidaa-livetv-hdhr`. That way needs no download first: alvidaa fetches the
+package from our Releases page and checks it.
+
+```sh
+python tools/homebrew/homebrew.py install vidaa-livetv-hdhr --host <tv> --port <port> --key <key> --execute
+```
+
+To remove it, use the tool you installed it with (`uninstall vidaa-livetv-hdhr` for this one).
+
 **What it does not have yet**, next to the web version: the "TV's own player" picture mode, and choosing the TV's
 picture preset by the kind of programme. Favourites and settings are its own, not shared with the web version.
 
 **Tested** on the one TV above, on 2026-12-22, in two trials of alvidaa's launcher (v4.0 with its HDMI4 fix):
-playing in both picture modes, the menus over the picture, the guide and logos, and leaving. On alvidaa v4.0 itself,
-leaving any app ends the launcher if the TV's current input is HDMI4; that is fixed in alvidaa's main branch.
+playing in both picture modes, the menus over the picture, the guide and logos, and leaving.
+It has not been run on alvidaa v4.1 yet, and installing from the catalog has been tried only into a folder on a PC, not
+on a TV. On alvidaa v4.0, leaving any app ends the launcher if the TV's current input is HDMI4; v4.1 has the fix.
 
 What it is made of and how to build it: [native/](native/README.md).
 
